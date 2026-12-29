@@ -1,0 +1,310 @@
+@import "tailwindcss";
+@import "./pixel-art.css";
+
+@font-face {
+  font-family: "Anek Latin";
+  src: url("/fonts/AnekLatin-Variable.woff2") format("woff2");
+  font-weight: 100 800;
+  font-stretch: 75% 125%;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url("/fonts/SchibstedGrotesk-Variable.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/JetBrainsMono-Variable.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+/* Umber ink, plaster cream and verdigris from the scene's own earth, light and sky, plus the spider's orange and gold for what matters. */
+@theme {
+  --color-ink: #2a1a11;
+  --color-ink-soft: #6a5443;
+  --color-verdigris: #4c7269;
+  --color-verdigris-lit: #8bb0a2;
+  --color-verdigris-deep: #55402f;
+  --color-bark: #1d130d;
+  --color-tangerine: #c94a17;
+  --color-tangerine-lit: #ef7c49;
+  --color-stencil: #f8ebd0;
+  --color-stencil-dim: #cdbd9f;
+  --color-gold: #ffc94d;
+  --color-mint: #8fd6b4;
+  --font-display: "Anek Latin", "Helvetica Neue", Arial, sans-serif;
+  --font-text: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Moved with transform only, so it keeps going while the page is busy building the 3D world */
+@keyframes spider-walk {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes scenery {
+  to {
+    transform: translateX(-768px);
+  }
+}
+
+@layer base {
+  html {
+    background-color: var(--color-bark);
+    color: var(--color-ink);
+    font-family: var(--font-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    overflow-x: hidden;
+  }
+  button,
+  a {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-gold);
+    outline-offset: 3px;
+  }
+  ::selection {
+    background-color: var(--color-gold);
+    color: var(--color-ink);
+  }
+}
+
+@layer components {
+  .pixel-art {
+    image-rendering: pixelated;
+    background-size: 100% 100%;
+  }
+  /* The scene runs behind the text, so dark text carries a little daylight with it, and light text a little evening */
+  .caption-text {
+    text-shadow:
+      0 0 6px rgb(246 240 222 / 0.55),
+      0 0 20px rgb(246 240 222 / 0.6);
+  }
+  :root:is([data-time="dusk"], [data-time="night"], [data-weather="storm"]) .caption-text {
+    text-shadow:
+      0 1px 2px rgb(23 34 44 / 0.7),
+      0 0 10px rgb(23 34 44 / 0.65),
+      0 0 26px rgb(23 34 44 / 0.55);
+  }
+  /* The spider is one picture for all hours, so it is only dimmed after dark */
+  :root[data-time="dusk"] .spider-light {
+    filter: brightness(0.9);
+  }
+  :root[data-time="night"] .spider-light {
+    filter: brightness(0.75);
+  }
+  .scenery {
+    background-repeat: repeat-x;
+  }
+
+  /* Under its button in the menu. On phones, where the headline is there, above the route bar */
+  .time-panel {
+    width: 237px;
+    right: 32px;
+    top: 80px;
+    background: #1c120c;
+    clip-path: polygon(
+      0 9px, 3px 9px, 3px 3px, 9px 3px, 9px 0,
+      100% 0, 100% calc(100% - 9px), calc(100% - 3px) calc(100% - 9px), calc(100% - 3px) calc(100% - 3px), calc(100% - 9px) calc(100% - 3px), calc(100% - 9px) 100%,
+      0 100%
+    );
+  }
+  @media (max-width: 639px) {
+    .time-panel {
+      top: auto;
+      right: 12px;
+      bottom: 76px;
+    }
+  }
+
+  .ask-view {
+    height: 102px;
+  }
+  /* In narrow windows the headline reaches the corner, so the question lies above the route bar instead */
+  @media (max-width: 1099px) {
+    .ask-card {
+      display: flex;
+      width: 420px;
+      max-width: calc(100% - 24px);
+      top: auto;
+      bottom: 108px;
+    }
+    .ask-view {
+      flex: none;
+      width: 111px;
+      height: auto;
+    }
+  }
+  @media (max-width: 639px) {
+    .ask-card {
+      width: auto;
+      left: 12px;
+      bottom: 76px;
+    }
+  }
+  @media (max-width: 359px) {
+    .ask-view {
+      display: none;
+    }
+  }
+
+  /* --px is one square of the picture. Phones get squares that land on whole screen dots */
+  .route {
+    --px: 3px;
+    width: calc(var(--px) * 190);
+    padding-bottom: 24px;
+    background: #1c120c;
+    /* Two cut corners, like the other controls, but cut in the picture's own squares */
+    clip-path: polygon(
+      0 calc(var(--px) * 3),
+      var(--px) calc(var(--px) * 3),
+      var(--px) var(--px),
+      calc(var(--px) * 3) var(--px),
+      calc(var(--px) * 3) 0,
+      100% 0,
+      100% calc(100% - var(--px) * 3),
+      calc(100% - var(--px)) calc(100% - var(--px) * 3),
+      calc(100% - var(--px)) calc(100% - var(--px)),
+      calc(100% - var(--px) * 3) calc(100% - var(--px)),
+      calc(100% - var(--px) * 3) 100%,
+      0 100%
+    );
+  }
+  @media (max-width: 639px) {
+    .route {
+      --px: 1.6667px;
+    }
+  }
+  @media (max-width: 639px) and (max-resolution: 2.5dppx) {
+    .route {
+      --px: 1.5px;
+    }
+  }
+  .headline {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-stretch: 100%;
+    line-height: 0.98;
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+  }
+
+  /* Controls are cut like the world's facets: two clipped corners and one plane catching light. */
+  .plate {
+    --face: var(--color-verdigris);
+    --lit: #5f877d;
+    --cut: 10px;
+    color: #fffdf0;
+    clip-path: polygon(
+      var(--cut) 0,
+      100% 0,
+      100% calc(100% - var(--cut)),
+      calc(100% - var(--cut)) 100%,
+      0 100%,
+      0 var(--cut)
+    );
+    background: linear-gradient(118deg, var(--lit) 0 34%, transparent 34.2%) var(--face);
+  }
+  .plate-dark {
+    --face: #1c120c;
+    --lit: #33221a;
+    color: var(--color-stencil);
+  }
+  .plate-orange {
+    --face: var(--color-tangerine);
+    --lit: #d65a26;
+  }
+  .plate-cream {
+    --face: #f9edd4;
+    --lit: #fffaec;
+    color: var(--color-ink);
+  }
+  /* A shade deeper on the cream panels, where the lighter one would vanish */
+  [role="dialog"] .plate-cream {
+    --face: #e8d2a6;
+    --lit: #efdfba;
+  }
+  button.plate,
+  a.plate {
+    transition:
+      background-position 0.25s ease-out,
+      filter 0.15s linear;
+    background-size: 100% 100%;
+  }
+  /* The lit plane slides across on hover, as if the part turned toward the sun */
+  button.plate:hover,
+  a.plate:hover {
+    background: linear-gradient(118deg, var(--lit) 0 72%, transparent 72.2%) var(--face);
+  }
+  button.plate:active,
+  a.plate:active {
+    filter: brightness(0.92);
+  }
+  /* Clipping would hide an outline, so focus is drawn inside */
+  .plate:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 3px var(--color-gold);
+  }
+}
+
+/* Outside the layers, like the colours per time of day that it replaces */
+:root[data-time][data-weather="storm"] {
+  --caption: #fff6e2;
+}
+/* The small landscape on the route bar loses its sunshine too */
+.route-view {
+  transition: filter 2s;
+}
+:root:is([data-weather="cloudy"], [data-weather="fog"], [data-weather="rain"], [data-weather="snow"]) .route-view {
+  filter: saturate(0.45) brightness(0.88);
+}
+:root[data-weather="storm"] .route-view {
+  filter: saturate(0.4) brightness(0.55);
+}
+
+/* Resume and code use these */
+.font-display {
+  font-family: var(--font-display);
+}
+.font-mono-code {
+  font-family: var(--font-code);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spider-walk {
+    animation: spider-walk 0.8s steps(10) infinite;
+    will-change: transform;
+  }
+  .scenery {
+    animation: scenery steps(256) infinite;
+    will-change: transform;
+  }
+  .drawer-in {
+    animation: drawer-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(48px);
+    opacity: 0;
+  }
+}
+
+@media print {
+  @page {
+    margin: 0.45in;
+    size: A4;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+    color: #09090b !important;
+  }
+}

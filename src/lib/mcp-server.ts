@@ -7,6 +7,10 @@ import { evaluateRoleFit } from "@/lib/role-fit";
 
 export { MCP_CATALOG_SUMMARY, MCP_SERVER_INFO };
 
+/** The same words in the catalog, on the site and here. */
+const describe = (name: (typeof MCP_CATALOG_SUMMARY.tools)[number]["name"]) =>
+  MCP_CATALOG_SUMMARY.tools.find((t) => t.name === name)!.description;
+
 function jsonResult(data: unknown) {
   return {
     content: [
@@ -21,7 +25,7 @@ function jsonResult(data: unknown) {
 export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUrl): McpServer {
   const server = new McpServer(MCP_SERVER_INFO, {
     instructions:
-      "Read-only portfolio MCP server for Saurav Chanda — Co-Founder of JboxAI and Technical Lead at Ymir (Norway). Use these tools to inspect his AI agent architecture work, European/Norwegian engineering track record, cloud cost optimization, autonomous vehicle experience, availability for Europe/Japan relocation, and structured role fit.",
+      "Read-only facts about Saurav Chanda, co-founder of JboxAI and tech lead at Ymir. Start with get_profile. Answer from what the tools return, and say so when something isn't covered.",
   });
 
   // ── TOOLS ──────────────────────────────────────────────────────────────────
@@ -29,15 +33,15 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
   server.registerTool(
     "get_profile",
     {
-      title: "Get Saurav Chanda Profile",
-      description:
-        "Returns Saurav Chanda's executive summary, Co-Founder (JboxAI) & Technical Lead positioning, key impact metrics, and verified links.",
+      title: "Profile",
+      description: describe("get_profile"),
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async () =>
       jsonResult({
         ...PORTFOLIO.profile,
-        metrics: PORTFOLIO.metrics,
+        currentWork: PORTFOLIO.now,
+        highlights: PORTFOLIO.highlights,
         endpoints: {
           website: baseUrl,
           mcp: `${baseUrl}/api/mcp`,
@@ -50,9 +54,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
   server.registerTool(
     "get_jbox_deep_dive",
     {
-      title: "Get JboxAI Co-Founder Architecture Deep Dive",
-      description:
-        "Detailed architectural breakdown of JboxAI (jboxai.com), which Saurav co-founded and built most of the technical platform for — including flow-first agent orchestration, schema/RLS planning, Next.js + Supabase codegen, GitHub export, 4.6/5 G2 rating, and live customer apps.",
+      title: "JboxAI in detail",
+      description: describe("get_jbox_deep_dive"),
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async () => {
@@ -60,21 +63,18 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
       const jboxTestimonials = PORTFOLIO.testimonials.filter((t) => t.group === "jbox-builder");
       return jsonResult({
         ...jbox,
-        g2Rating: "4.6 / 5",
-        g2Url: PORTFOLIO.profile.g2Url,
-        teamContext:
-          "3-person founding team (Saurav Chanda Co-Founder & core technical builder, Jacques Louw Co-Founder, Pawan Pyakurel Full-Stack Engineer). Currently paused on fundraising.",
+        currentWork: PORTFOLIO.now,
+        reviews: PORTFOLIO.profile.g2Url,
         builderFeedback: jboxTestimonials,
       });
     }
   );
 
   server.registerTool(
-    "get_availability_and_relocation",
+    "get_availability",
     {
-      title: "Get Availability & Relocation Preferences",
-      description:
-        "Returns Saurav's current employment status (Technical Lead at Ymir/Tidli, Norway), target roles, visa sponsorship readiness, and why he is strongly aligned with Europe (Norway/Nordics/EU) and Japan.",
+      title: "Availability",
+      description: describe("get_availability"),
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async () => jsonResult(PORTFOLIO.availability)
@@ -83,9 +83,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
   server.registerTool(
     "evaluate_role_fit",
     {
-      title: "Evaluate Role Fit (Deterministic, $0 Cost)",
-      description:
-        "Matches a target role title, region (e.g. Norway, Germany, Netherlands, UK, Japan, Remote), and optional required skills against Saurav's verified production evidence — transparently flagging any unverified or gap skills.",
+      title: "Compare with a role",
+      description: describe("evaluate_role_fit"),
       inputSchema: {
         roleTitle: z
           .string()
@@ -96,7 +95,7 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
           .string()
           .max(80)
           .optional()
-          .describe("Target region or country, e.g. 'Norway', 'Berlin, Germany', 'Tokyo, Japan', 'Remote'"),
+          .describe("Target region or country, e.g. 'Norway' or 'Remote'"),
         requiredSkills: z
           .array(z.string().max(60))
           .max(20)
@@ -106,7 +105,7 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
           .array(z.string().max(60))
           .max(10)
           .optional()
-          .describe("Optional problem domains like 'AI Agents', 'Cloud Cost', 'HIPAA', 'Robotics'"),
+          .describe("Optional problem domains like 'AI agents', 'Cloud' or 'Robotics'"),
       },
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
@@ -116,9 +115,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
   server.registerTool(
     "get_case_study",
     {
-      title: "Get System Architecture Case Study",
-      description:
-        "Returns a complete architectural case study (problem, solution, pipeline nodes, engineering tradeoffs, measurable outcomes) for one of Saurav's flagship systems.",
+      title: "Case study",
+      description: describe("get_case_study"),
       inputSchema: {
         slug: z
           .enum(["jboxai", "dr-dropin", "specc", "ati-motors"])
@@ -135,9 +133,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
   server.registerTool(
     "list_experience",
     {
-      title: "List Career Experience & Education",
-      description:
-        "Returns Saurav Chanda's chronological work history and B.Tech CSE education, optionally filtered by domain category.",
+      title: "Experience and education",
+      description: describe("list_experience"),
       inputSchema: {
         category: z
           .enum(["all", "ai", "cloud", "autonomy", "europe", "fullstack"])
@@ -163,9 +160,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
   server.registerTool(
     "get_tech_stack",
     {
-      title: "Get Production Tech Stack",
-      description:
-        "Returns Saurav's production technology stack grouped by domain with the specific projects where each technology was shipped.",
+      title: "Tech stack",
+      description: describe("get_tech_stack"),
       inputSchema: {
         domain: z
           .enum(["all", "ai_agents", "frontend", "backend", "cloud_devops", "data"])
@@ -187,9 +183,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
   server.registerTool(
     "get_engineering_notes",
     {
-      title: "Get AI Agent Engineering Field Notes",
-      description:
-        "Returns Saurav's written engineering notes on flow-first agent planning, zero-cost MCP architecture, and leading teams with coding agents.",
+      title: "Notes",
+      description: describe("get_engineering_notes"),
       inputSchema: {
         slug: z
           .string()
@@ -212,9 +207,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
   server.registerTool(
     "get_testimonials_and_contact",
     {
-      title: "Get Verified Testimonials & Contact Channels",
-      description:
-        "Returns peer/founder endorsements (Ymir, Soululu) and JboxAI builder testimonials (Norway, UK, Global), plus direct contact channels.",
+      title: "References and contact",
+      description: describe("get_testimonials_and_contact"),
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async () =>
@@ -237,8 +231,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
     "llms-txt",
     "portfolio://llms-txt",
     {
-      title: "Saurav Chanda Portfolio Digest (llms.txt)",
-      description: "Complete machine-readable Markdown overview of Saurav Chanda's career, JboxAI, and architecture work.",
+      title: "Everything on this site as text",
+      description: "The same content as /llms.txt.",
       mimeType: "text/markdown",
     },
     async (uri) => ({
@@ -256,8 +250,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
     "structured-resume",
     "portfolio://resume",
     {
-      title: "Saurav Chanda Structured JSON Resume",
-      description: "Clean JSON resume covering profile, relocation preferences, experience, case studies, stack, and education.",
+      title: "Resume as JSON",
+      description: "Profile, highlights, experience, stack and education.",
       mimeType: "application/json",
     },
     async (uri) => ({
@@ -269,7 +263,7 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
             {
               profile: PORTFOLIO.profile,
               availability: PORTFOLIO.availability,
-              metrics: PORTFOLIO.metrics,
+              highlights: PORTFOLIO.highlights,
               experience: PORTFOLIO.experience,
               stack: PORTFOLIO.stack,
             },
@@ -285,8 +279,8 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
     "jboxai-architecture",
     "portfolio://jboxai-architecture",
     {
-      title: "JboxAI Systems Architecture Overview",
-      description: "Flow-first AI product builder architecture brief covering the 5-stage pipeline and key tradeoffs.",
+      title: "How JboxAI works",
+      description: "From product brief to hosted app in five steps, and the decisions behind it.",
       mimeType: "text/markdown",
     },
     async (uri) => ({
@@ -302,89 +296,59 @@ export function createPortfolioMcpServer(baseUrl: string = PORTFOLIO.meta.siteUr
 
   // ── PROMPTS ────────────────────────────────────────────────────────────────
 
+  const ask = (text: string) => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text } }] });
+
   server.registerPrompt(
     "evaluate_candidate_for_role",
     {
-      title: "Evaluate Saurav Chanda for an Open Role",
-      description:
-        "Generates an evidence-backed hiring assessment by querying Saurav's profile, architecture case studies, and deterministic role-fit tool.",
+      title: "Assess him for a role",
+      description: "An evidence-based assessment for a role, strengths and gaps both.",
       argsSchema: {
-        roleTitle: z.string().describe("Open role title"),
-        region: z.string().optional().describe("Hiring region (e.g. Norway, Germany, Netherlands, Japan, Remote)"),
-        keyRequirements: z.string().optional().describe("Comma-separated key technical requirements"),
+        roleTitle: z.string().describe("Role title"),
+        region: z.string().optional().describe("Where the role is, e.g. 'Norway' or 'Remote'"),
+        keyRequirements: z.string().optional().describe("Main requirements, separated by commas"),
       },
     },
-    async ({ roleTitle, region, keyRequirements }) => ({
-      messages: [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: `Evaluate Saurav Chanda for the role "${roleTitle}"${
-              region ? ` in ${region}` : ""
-            }.${
-              keyRequirements ? ` Key requirements: ${keyRequirements}.` : ""
-            }\n\nUse the MCP tools get_profile, get_jbox_deep_dive, get_availability_and_relocation, and evaluate_role_fit. Produce a concise, objective hiring memo covering: (1) verified strengths with concrete metrics, (2) architectural & AI agent maturity, (3) international/relocation alignment, and (4) honest gaps or areas to probe in an interview.`,
-          },
-        },
-      ],
-    })
+    async ({ roleTitle, region, keyRequirements }) =>
+      ask(
+        `Assess Saurav Chanda for the role "${roleTitle}"${region ? ` (${region})` : ""}.${
+          keyRequirements ? ` Main requirements: ${keyRequirements}.` : ""
+        }\n\nUse get_profile, get_jbox_deep_dive, list_experience and evaluate_role_fit. Write a short, objective memo: strengths with the evidence for each, experience with AI agents, gaps, and what to ask in an interview.`
+      )
   );
 
   server.registerPrompt(
     "generate_technical_interview",
     {
-      title: "Generate Tailored Technical Interview Questions",
-      description:
-        "Creates Staff/Senior system-design and AI-agent interview prompts grounded in Saurav's actual shipped systems.",
+      title: "Interview questions",
+      description: "Interview questions based on systems he has built.",
       argsSchema: {
-        focusArea: z
-          .string()
-          .optional()
-          .describe("Interview focus area (e.g. AI Agents, Cloud & DevOps, Full-Stack Architecture)"),
+        focusArea: z.string().optional().describe("What to focus on, e.g. 'AI agents' or 'Cloud'"),
       },
     },
-    async ({ focusArea }) => ({
-      messages: [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: `Call get_jbox_deep_dive and get_case_study (for dr-dropin and ati-motors), then craft 5 rigorous Staff-level technical interview questions${
-              focusArea ? ` focused on ${focusArea}` : ""
-            } grounded in Saurav Chanda's real architecture decisions (flow-first AI agent orchestration, Postgres/RLS codegen, 75% GCP Cloud Run migration under HIPAA, and autonomous vehicle Canvas mapping). Include what a strong Staff-level answer should cover.`,
-          },
-        },
-      ],
-    })
+    async ({ focusArea }) =>
+      ask(
+        `Call get_profile, get_jbox_deep_dive and get_case_study (dr-dropin and ati-motors). Then write 5 demanding technical interview questions${
+          focusArea ? ` about ${focusArea}` : ""
+        }, based on decisions Saurav Chanda has really made, and note what a strong answer covers.`
+      )
   );
 
   server.registerPrompt(
-    "europe_japan_relocation_brief",
+    "summarize_for_my_team",
     {
-      title: "Europe / Japan Relocation & International Fit Brief",
-      description:
-        "Summarizes Saurav's cross-border collaboration track record (5+ yrs Norwegian teams, EU/UK builders, robotics/AI) for an international hiring manager.",
+      title: "Introduce him to my team",
+      description: "A one-page introduction to share with a team.",
       argsSchema: {
-        targetCountry: z
-          .string()
-          .optional()
-          .describe("Target country or market (e.g. Norway, Germany, Netherlands, UK, Japan)"),
+        audience: z.string().optional().describe("Who will read it, e.g. 'an engineering team'"),
       },
     },
-    async ({ targetCountry }) => ({
-      messages: [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: `Call get_profile, get_availability_and_relocation, list_experience, and get_testimonials_and_contact. Write a crisp 1-page hiring-manager brief explaining why Saurav Chanda is a low-risk, high-impact international hire for a team in ${
-              targetCountry || "Europe or Japan"
-            }, citing his 5+ years delivering with Norwegian teams (Ymir: Tidli, Specc, Dr.Dropin), Co-Founder execution on JboxAI, and autonomous vehicle engineering at ATI Motors.`,
-          },
-        },
-      ],
-    })
+    async ({ audience }) =>
+      ask(
+        `Call get_profile, list_experience and get_testimonials_and_contact. Write a one-page introduction to Saurav Chanda for ${
+          audience || "an engineering team"
+        }: what he has built, what he works on now, and what he is like to work with. Stay with what the tools return.`
+      )
   );
 
   return server;

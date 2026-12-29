@@ -1,6 +1,6 @@
-/** The spider in art pixels: ten pictures of one stride, taken from the 3D model as the world draws it. */
-export const SPIDER_W = 110;
-export const SPIDER_H = 101;
+/** The spider in art pixels: ten pictures of one stride with Saurav at the controls, taken from the 3D model as the world draws it. */
+export const SPIDER_W = 114;
+export const SPIDER_H = 102;
 const FRAMES = 10;
 
 interface SpiderStampIconProps {

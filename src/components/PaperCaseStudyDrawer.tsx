@@ -76,10 +76,10 @@ export function PaperCaseStudyDrawer({ study, onClose }: PaperCaseStudyDrawerPro
         )}
 
         <div className="px-5 pt-7 pb-14 sm:px-9">
-          <h2 className="headline text-[44px] sm:text-[60px]">{study.title}</h2>
+          <h2 className="headline text-[48px] sm:text-[72px]">{study.title}</h2>
           <p className="mt-3 text-lg font-semibold leading-snug">{study.headlineMetric}</p>
           <p className="mt-1 text-base text-ink-soft">
-            {study.role}, {study.period}
+            {[study.role, study.period].filter(Boolean).join(", ")}
           </p>
           <p className="mt-6 text-[17px] leading-relaxed">{study.summary}</p>
           <a
@@ -88,7 +88,7 @@ export function PaperCaseStudyDrawer({ study, onClose }: PaperCaseStudyDrawerPro
             rel="noreferrer"
             className="plate plate-orange mt-6 inline-flex items-center gap-2 px-5 py-3 text-[15px] font-semibold leading-none"
           >
-            Visit the live site
+            Visit the site
             <ArrowUpRight className="h-4 w-4" />
           </a>
 
@@ -100,13 +100,12 @@ export function PaperCaseStudyDrawer({ study, onClose }: PaperCaseStudyDrawerPro
                   {i < study.architecture.length - 1 && (
                     <span className="absolute top-9 bottom-0 left-[17px] w-0.5 bg-verdigris" />
                   )}
-                  <span className="plate flex h-9 w-9 shrink-0 items-center justify-center font-display text-lg font-bold leading-none">
+                  <span className="plate flex h-9 w-9 shrink-0 items-center justify-center font-title text-xl font-bold leading-none">
                     {i + 1}
                   </span>
                   <div>
-                    <h4 className="pt-1 font-display text-xl font-bold leading-tight">{node.label}</h4>
-                    <p className="mt-1.5 text-base leading-relaxed">{node.detail}</p>
-                    <p className="mt-1.5 text-sm text-ink-soft">{node.tech.join(", ")}</p>
+                    <h4 className="pt-1 font-title text-xl font-bold leading-tight">{node.label}</h4>
+                    <p className="mt-1 text-base leading-relaxed">{node.detail}</p>
                   </div>
                 </li>
               ))}
@@ -114,7 +113,7 @@ export function PaperCaseStudyDrawer({ study, onClose }: PaperCaseStudyDrawerPro
           </section>
 
           <section className={SECTION}>
-            <h3 className={HEADING}>Tradeoffs</h3>
+            <h3 className={HEADING}>What I decided</h3>
             <Points items={study.tradeoffs} tone="bg-tangerine" />
           </section>
 
@@ -126,14 +125,14 @@ export function PaperCaseStudyDrawer({ study, onClose }: PaperCaseStudyDrawerPro
           {study.selectedBuilds && (
             <section className={SECTION}>
               <div className="flex flex-wrap items-baseline justify-between gap-3">
-                <h3 className={HEADING}>Built with JboxAI</h3>
+                <h3 className={HEADING}>Built with it</h3>
                 <a
                   href={PORTFOLIO.profile.g2Url}
                   target="_blank"
                   rel="noreferrer"
                   className="text-[15px] font-medium underline underline-offset-4 hover:text-tangerine"
                 >
-                  4.6 out of 5 on G2
+                  Reviews on G2
                 </a>
               </div>
               <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
@@ -146,7 +145,7 @@ export function PaperCaseStudyDrawer({ study, onClose }: PaperCaseStudyDrawerPro
                     className="plate plate-cream flex items-center justify-between gap-3 px-4 py-3.5"
                   >
                     <span>
-                      <span className="block font-display text-lg font-bold leading-tight">{b.name}</span>
+                      <span className="block font-title text-xl font-bold leading-tight">{b.name}</span>
                       <span className="block text-sm text-ink-soft">{b.description}</span>
                     </span>
                     <ArrowUpRight className="h-4 w-4 shrink-0" />

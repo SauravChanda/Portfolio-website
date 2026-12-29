@@ -10,9 +10,9 @@ export interface RoleFitInput {
 export interface RoleFitResult {
   roleTitle: string;
   region: string;
-  alignmentLevel: "Strong Fit" | "High Fit" | "Partial Fit";
+  alignmentLevel: "Strong fit" | "Good fit" | "Partial fit" | "Not a match";
   scorePercent: number;
-  runtimeCost: "$0 (Deterministic structured matcher — no LLM call)";
+  runtimeCost: "None: a fixed matcher, no LLM call";
   matchedSkills: { skill: string; evidence: string }[];
   unverifiedOrGapSkills: string[];
   recommendedCaseStudies: {
@@ -27,81 +27,76 @@ export interface RoleFitResult {
 
 const SKILL_INDEX: { keywords: string[]; label: string; evidence: string }[] = [
   {
-    keywords: ["ai", "agent", "agents", "llm", "mcp", "genai", "orchestration", "prompt"],
-    label: "AI Agents & LLM Orchestration",
-    evidence:
-      "Co-Founder & core builder of JboxAI (flow-first AI app builder, 4.6/5 G2), Google Gemini AI workflow assistant in Specc, and live MCP server on sauravchanda.dev.",
+    keywords: ["ai", "agent", "agents", "llm", "mcp", "genai", "orchestration", "prompt", "harness", "sandbox", "memory", "guardrail"],
+    label: "AI agents",
+    evidence: "Co-founded JboxAI and built most of its platform. Works on agent harnesses, memory, guardrails and infrastructure for many sandboxed coding agents.",
   },
   {
     keywords: ["gemini", "openai", "claude", "anthropic"],
-    label: "Applied LLM Integration",
-    evidence:
-      "Shipped production Google Gemini AI integration at Specc and multi-step LLM generation pipelines at JboxAI.",
+    label: "LLMs in products",
+    evidence: "Multi-step generation at JboxAI, and Google Gemini suggestions in Specc.",
   },
   {
     keywords: ["next", "nextjs", "next.js", "react", "frontend", "ui", "tailwind", "shadcn"],
-    label: "React / Next.js & Modern Frontend",
-    evidence:
-      "Production React & Next.js across JboxAI, Tidli (Ymir), Specc visual flow builder, and ATI Motors.",
+    label: "React and Next.js",
+    evidence: "JboxAI, Tidli, Specc and ATI Motors.",
   },
   {
     keywords: ["typescript", "ts", "javascript", "js"],
-    label: "TypeScript / JavaScript",
-    evidence:
-      "Primary language across JboxAI, Tidli (React + NestJS), and MCP/Next.js full-stack architectures.",
+    label: "TypeScript",
+    evidence: "Main language at JboxAI and on Tidli.",
   },
   {
     keywords: ["node", "nodejs", "nest", "nestjs", "express", "backend", "api", "fullstack", "full-stack"],
-    label: "Node.js / NestJS / Full-Stack Architecture",
-    evidence:
-      "Technical Lead on Tidli (React + NestJS + Postgres), Express fleet APIs at ATI Motors, and full-stack orchestration at JboxAI.",
+    label: "Backend and APIs",
+    evidence: "NestJS on Tidli, Express at ATI Motors, and the JboxAI platform.",
   },
   {
     keywords: ["postgres", "postgresql", "supabase", "sql", "mysql", "database", "rls"],
-    label: "PostgreSQL / Supabase / Relational Data",
-    evidence:
-      "Automated Supabase Postgres + Auth + RLS provisioning at JboxAI; PostgreSQL on Tidli; MySQL on Dr.Dropin and Specc.",
+    label: "PostgreSQL and Supabase",
+    evidence: "Every JboxAI project gets its own database and access rules. PostgreSQL on Tidli, MySQL on Dr.Dropin and Specc.",
   },
   {
     keywords: ["gcp", "google cloud", "cloud run", "aws", "cloud", "docker", "devops", "ci/cd", "github actions"],
-    label: "Cloud Infrastructure, Docker & Cost Optimization",
-    evidence:
-      "Cut Dr.Dropin server costs by 75% migrating to GCP Cloud Run; built Docker & GitHub Actions CI/CD pipelines across GCP and AWS.",
+    label: "Cloud and Docker",
+    evidence: "Moved Dr.Dropin to Google Cloud Run, with Docker and GitHub Actions on GCP and AWS.",
   },
   {
-    keywords: ["hipaa", "gdpr", "security", "compliance", "healthcare"],
-    label: "Compliance & Healthcare Systems",
-    evidence:
-      "Technical Lead on Dr.Dropin Healthcare (Norway) — HIPAA-compliant patient/clinician platform.",
+    keywords: ["security", "privacy", "healthcare"],
+    label: "Healthcare and patient data",
+    evidence: "Tech lead on Dr.Dropin, a Norwegian healthcare booking and video consultation platform.",
   },
   {
     keywords: ["laravel", "php", "vue", "vuejs", "vue.js"],
-    label: "Laravel / PHP / Vue.js",
-    evidence:
-      "Shipped production platforms with Laravel, PHP, and Vue.js at Dr.Dropin and Specc (Ymir).",
+    label: "Laravel, PHP and Vue.js",
+    evidence: "Dr.Dropin and Specc.",
   },
   {
     keywords: ["python", "fastapi", "django", "flask"],
-    label: "Python Web & AI Services",
-    evidence: "Experience with Python, FastAPI, Django, and Flask for backend and AI services.",
+    label: "Python",
+    evidence: "AI and backend services with FastAPI, Django and Flask.",
   },
   {
     keywords: ["robotics", "autonomous", "canvas", "mapping", "mobility", "fleet"],
-    label: "Autonomous Vehicles & Spatial Mapping",
-    evidence:
-      "Built Map Creator software (HTML5 Canvas) and real-time fleet UIs for autonomous vehicles at ATI Motors.",
+    label: "Autonomous vehicles",
+    evidence: "Built the map editor and live fleet screens at ATI Motors.",
   },
   {
     keywords: ["lead", "staff", "principal", "founding", "architect", "cto", "0->1", "0-1", "ownership"],
-    label: "Technical Leadership & 0→1 Ownership",
-    evidence:
-      "Co-Founder & core builder of JboxAI plus 5+ years as Technical Lead across three Ymir products (Tidli, Specc, Dr.Dropin).",
+    label: "Technical leadership",
+    evidence: "Co-founder of JboxAI, and tech lead of three products at Ymir since 2021.",
   },
 ];
 
+/** Whole words, or longer parts of words: "agents" must not count as "ts", nor "in" as "mapping". */
+function matches(term: string, keyword: string): boolean {
+  if (term === keyword || term.split(/[\s,/&()+-]+/).includes(keyword)) return true;
+  return (keyword.length > 3 && term.includes(keyword)) || (term.length > 3 && keyword.includes(term));
+}
+
 export function evaluateRoleFit(input: RoleFitInput): RoleFitResult {
-  const roleTitle = input.roleTitle.trim() || "Senior AI / Full-Stack Engineer";
-  const region = input.region?.trim() || "Europe / Global";
+  const roleTitle = input.roleTitle.trim() || "Senior AI Engineer";
+  const region = input.region?.trim() || "Anywhere";
   const rawTerms = [
     ...(input.requiredSkills ?? []),
     ...(input.focusAreas ?? []),
@@ -117,7 +112,7 @@ export function evaluateRoleFit(input: RoleFitInput): RoleFitResult {
   for (const term of rawTerms) {
     const lower = term.toLowerCase();
     for (const entry of SKILL_INDEX) {
-      if (entry.keywords.some((k) => lower.includes(k) || k.includes(lower))) {
+      if (entry.keywords.some((k) => matches(lower, k))) {
         if (!matchedMap.has(entry.label)) {
           matchedMap.set(entry.label, { skill: entry.label, evidence: entry.evidence });
         }
@@ -128,7 +123,7 @@ export function evaluateRoleFit(input: RoleFitInput): RoleFitResult {
   for (const req of explicitlyRequested) {
     const lower = req.toLowerCase();
     const hit = SKILL_INDEX.some((entry) =>
-      entry.keywords.some((k) => lower.includes(k) || k.includes(lower))
+      entry.keywords.some((k) => matches(lower, k))
     );
     if (!hit) {
       gaps.push(req);
@@ -142,83 +137,73 @@ export function evaluateRoleFit(input: RoleFitInput): RoleFitResult {
   const baseScore =
     explicitlyRequested.length > 0
       ? Math.round((matchedExplicitCount / requestedCount) * 78) + Math.min(matchedSkills.length * 4, 20)
-      : Math.min(68 + matchedSkills.length * 6, 96);
+      : matchedSkills.length === 0
+        ? 0
+        : Math.min(50 + matchedSkills.length * 12, 96);
 
-  const scorePercent = Math.max(35, Math.min(97, baseScore));
+  const scorePercent = Math.max(0, Math.min(97, baseScore));
   const alignmentLevel: RoleFitResult["alignmentLevel"] =
-    scorePercent >= 82 ? "Strong Fit" : scorePercent >= 65 ? "High Fit" : "Partial Fit";
+    scorePercent >= 82 ? "Strong fit" : scorePercent >= 60 ? "Good fit" : scorePercent >= 30 ? "Partial fit" : "Not a match";
 
   const combinedLower = `${roleTitle} ${region} ${rawTerms.join(" ")}`.toLowerCase();
 
   const recommendedCaseStudies: RoleFitResult["recommendedCaseStudies"] = [
     {
       slug: "jboxai",
-      title: "JboxAI (Co-Founder)",
-      whyRelevant:
-        "Demonstrates 0→1 AI agent orchestration, flow-first planning, structured outputs, and production Next.js + Supabase architecture.",
-      headlineMetric: "4.6 / 5 on G2",
+      title: "JboxAI",
+      whyRelevant: "Agents that plan a product and then build it, from the first line of code to hosting.",
+      headlineMetric: "From product brief to working app",
     },
   ];
 
-  if (/cloud|gcp|aws|scale|cost|health|hipaa|europe|norway|nordic|lead|staff|backend/.test(combinedLower)) {
+  if (/cloud|gcp|aws|scale|cost|health|europe|norway|nordic|lead|staff|backend/.test(combinedLower)) {
     recommendedCaseStudies.push({
       slug: "dr-dropin",
-      title: "Dr.Dropin Healthcare (Norway)",
-      whyRelevant:
-        "Proves European healthcare production ownership, HIPAA compliance, and measurable cloud cost engineering.",
-      headlineMetric: "75% GCP server cost reduction",
+      title: "Dr.Dropin",
+      whyRelevant: "Led a healthcare platform in production, with patient data and traffic that comes in waves.",
+      headlineMetric: "Healthcare booking on Cloud Run",
     });
   }
 
-  if (/japan|tokyo|robot|autonom|mobility|canvas|map|fleet/.test(combinedLower)) {
+  if (/robot|autonom|mobility|canvas|map|fleet/.test(combinedLower)) {
     recommendedCaseStudies.push({
       slug: "ati-motors",
-      title: "ATI Motors Autonomy Suite",
-      whyRelevant:
-        "Direct experience building spatial Map Creator and fleet management UIs for autonomous vehicles.",
-      headlineMetric: "Autonomous vehicle mapping & fleet ops",
+      title: "ATI Motors",
+      whyRelevant: "Software that vehicles on a factory floor depend on.",
+      headlineMetric: "Maps for autonomous vehicles",
     });
   }
 
   if (recommendedCaseStudies.length < 3 || /gemini|api|no-code|integration|workflow/.test(combinedLower)) {
     recommendedCaseStudies.push({
       slug: "specc",
-      title: "Specc Platform (Norway)",
-      whyRelevant:
-        "Visual no-code API builder with production Google Gemini AI workflow assistance for a Norwegian team.",
-      headlineMetric: "Visual CRUD + Gemini AI",
+      title: "Specc",
+      whyRelevant: "An LLM feature in production that suggests and leaves the decision to a person.",
+      headlineMetric: "API integrations without code",
     });
   }
 
-  let regionAlignment =
-    "Open to international relocation (Europe / Japan) and global remote collaboration; 5+ years operating directly with Norwegian engineering teams.";
-  if (/norway|nordic|europe|eu|germany|berlin|netherlands|amsterdam|uk|london|sweden|denmark/.test(region.toLowerCase())) {
-    regionAlignment =
-      "High Europe/Nordics cultural alignment: 5+ years shipping directly with Norwegian product teams at Ymir (Tidli, Specc, Dr.Dropin) plus UK/Norwegian builder feedback on JboxAI. Open to visa sponsorship & relocation.";
-  } else if (/japan|tokyo|osaka/.test(region.toLowerCase())) {
-    regionAlignment =
-      "Strong Japan match: actively targeting relocation to Japan for English-speaking AI, SaaS, or mobility/robotics engineering teams — uniquely combining AI agent systems (JboxAI) with autonomous vehicle software (ATI Motors).";
-  }
+  const regionAlignment = /norway|nordic|europe|eu|germany|berlin|netherlands|amsterdam|uk|london|sweden|denmark/.test(region.toLowerCase())
+    ? "Has worked with Norwegian product teams since 2021. Based in India, and open to relocating for the right role."
+    : PORTFOLIO.availability.location;
 
+  const strongest = matchedSkills
+    .slice(0, 4)
+    .map((m) => m.skill)
+    .join(", ");
   const honestSummary =
-    gaps.length > 0
-      ? `Strong verified foundation in ${matchedSkills
-          .slice(0, 3)
-          .map((m) => m.skill)
-          .join(", ")}. Note: ${gaps.join(", ")} ${
-          gaps.length === 1 ? "is" : "are"
-        } not listed as primary production expertise on Saurav's portfolio — worth discussing ramp-up or depth directly.`
-      : `Directly aligned with Saurav's verified production track record across ${matchedSkills
-          .slice(0, 4)
-          .map((m) => m.skill)
-          .join(", ")}, backed by 0→1 AI founder ownership and 5+ years leading European engineering delivery.`;
+    matchedSkills.length === 0
+      ? "Nothing on this site points to that kind of work."
+      : gaps.length > 0
+      ? `Has shipped work in ${strongest}. Not shown on this site: ${gaps.join(", ")}. Worth asking him about.`
+      : `Has shipped work in ${strongest}.`;
 
   return {
     roleTitle,
     region,
     alignmentLevel,
     scorePercent,
-    runtimeCost: "$0 (Deterministic structured matcher — no LLM call)",
+    runtimeCost: "None: a fixed matcher, no LLM call",
     matchedSkills,
     unverifiedOrGapSkills: gaps,
     recommendedCaseStudies: recommendedCaseStudies.slice(0, 3),

@@ -40,7 +40,7 @@ const DAY_TONES = {
     "28495c 4a7186 7fa5b3 a3c4cc c6dadb dfeae7 f3f6ef", // Midday
     "2b4654 4f7178 86a3a0 b3c4b8 d9dcc6 f1e6c6 fdf1d0", // Late afternoon
     "17222c 2a3b49 465a68 667680 8b9595 b9ae9c e8cb9f", // Dusk
-    "0a0d12 141a22 222e3a 384a58 667882 dea45c ffe2a2", // Night
+    "0c1219 1a2632 2f4353 536b7c 8298a3 dcb27a ffe6b0", // Night
   ],
   // Sky, water, distance and fog
   air: [
@@ -72,8 +72,11 @@ export function createTones() {
   const out = { land: steps(DAY_TONES.land[0]), built: steps(DAY_TONES.land[0]), plant: steps(DAY_TONES.plant[0]), snow: steps(DAY_TONES.snow[0]), air: steps(DAY_TONES.air[0]) };
   return {
     ...out,
-    /** `settled` is how much snow lies on the ground, which is not the same as how much is falling. */
-    sample(f: number, sky?: Skies, settled = 0) {
+    /**
+     * `settled` is how much snow lies on open ground, which is not the same as how much is falling, and `leaves`
+     * how much lies on plants. The big scene draws most of its snow itself and only needs a little of this.
+     */
+    sample(f: number, sky?: Skies, settled = 0, leaves = settled) {
       const i = Math.floor(f) % land.length;
       const n = (i + 1) % land.length;
       const t = smoothstep(0.1, 0.9, f - Math.floor(f));
@@ -96,7 +99,7 @@ export function createTones() {
         out.air[k].lerp(cloudy.lerp(stormy, storm), grey * 0.92);
         // Snow lies on open ground, and on the lit side of plants
         out.land[k].lerp(out.snow[k], settled);
-        out.plant[k].lerp(out.snow[k], settled * [0, 0, 0, 0.12, 0.6, 0.9, 1][k]);
+        out.plant[k].lerp(out.snow[k], leaves * [0, 0, 0, 0.12, 0.6, 0.9, 1][k]);
         // Less colour under cloud, and darker when wet
         const dull = grey * 0.34;
         const wet = 1 - 0.08 * grey - 0.14 * rain - 0.2 * storm;
@@ -117,7 +120,10 @@ export const PALETTE = [
   "#3a3e4a", "#565b68", "#7a7f8c", "#9ea3ae", "#c6cad2",
   "#4a1f12", "#7d3319", "#a8472a", "#cf6a42",
   "#b23c12", "#e2521c", "#ff7a3a", "#ffa76b",
-  "#8f6420", "#d99a2b", "#ffc94d", "#ffe6a0",
+  "#86681a", "#d99a2b", "#ffc94d", "#ffe6a0",
+  // The pilot's T-shirt, and his skin
+  "#0e5a47", "#1f7c66", "#43a58a",
+  "#5a3522", "#7f4e31", "#94593a", "#a86a47", "#c98a63", "#e0ae84",
   "#8d8676", "#bdb5a0", "#e0d8c2", "#f7f1df", "#fffdf6",
 ];
 

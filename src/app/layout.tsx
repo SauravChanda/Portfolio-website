@@ -3,25 +3,21 @@ import { PORTFOLIO } from "@/data/portfolio";
 import { TIME_SCRIPT } from "@/lib/world/clock";
 import "./globals.css";
 
+const TITLE = `${PORTFOLIO.profile.name}, ${PORTFOLIO.profile.title}`;
+const DESCRIPTION = `${PORTFOLIO.profile.tagline} Co-founder of JboxAI, tech lead at Ymir.`;
+
 export const metadata: Metadata = {
   metadataBase: new URL(PORTFOLIO.meta.siteUrl),
-  title: `${PORTFOLIO.profile.name} — Full-Stack & AI Agent Engineer`,
-  description:
-    "I build full-stack apps, wrangle clouds, and teach AI agents to ship them too. Co-Founder of JboxAI & Tech Lead at Ymir. Live read-only MCP server at /api/mcp.",
+  title: TITLE,
+  description: DESCRIPTION,
   openGraph: {
-    title: `${PORTFOLIO.profile.name} — Full-Stack & AI Agent Engineer`,
-    description:
-      "Co-Founder of JboxAI (4.6/5 G2) · Tech Lead at Ymir · Connect your AI directly via sauravchanda.dev/api/mcp.",
+    title: TITLE,
+    description: DESCRIPTION,
     url: PORTFOLIO.meta.siteUrl,
     siteName: "sauravchanda.dev",
     type: "website",
   },
-  twitter: {
-    card: "summary_large_image",
-    title: `${PORTFOLIO.profile.name} — Full-Stack & AI Agent Engineer`,
-    description:
-      "Co-Founder of JboxAI · Live read-only MCP server at sauravchanda.dev/api/mcp.",
-  },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
 
 export default function RootLayout({
@@ -36,6 +32,8 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: TIME_SCRIPT }} />
         <meta name="theme-color" content="#e2dabb" />
         <link rel="describedby" href="/llms.txt" />
+        <link rel="preload" href="/fonts/CrabSerif-24.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/CrabItalic-20.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/fonts/AnekLatin-Variable.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body className="min-h-screen antialiased">

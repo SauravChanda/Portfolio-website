@@ -7,107 +7,40 @@ export const MCP_SERVER_INFO = {
 
 export const MCP_CATALOG_SUMMARY = {
   tools: [
-    {
-      name: "get_profile",
-      description:
-        "Returns Saurav Chanda's executive summary, Co-Founder (JboxAI) & Technical Lead positioning, headline impact metrics, and verified links.",
-      defaultArgs: {},
-    },
-    {
-      name: "get_jbox_deep_dive",
-      description:
-        "Architectural deep dive into JboxAI (jboxai.com): flow-first AI agent orchestration, schema/RLS planning, Next.js + Supabase codegen, GitHub export, 4.6/5 G2 rating, and shipped apps.",
-      defaultArgs: {},
-    },
-    {
-      name: "get_availability_and_relocation",
-      description:
-        "Returns target regions (Europe / Nordics & Japan + Global Remote), 5+ years working with Norwegian engineering teams, visa sponsorship readiness, and target roles.",
-      defaultArgs: {},
-    },
+    { name: "get_profile", description: "Who Saurav is, what he does with AI agents today, highlights and links.", defaultArgs: {} },
+    { name: "get_jbox_deep_dive", description: "How JboxAI turns a product brief into a working app: planning, data, code, hosting, and what people built with it.", defaultArgs: {} },
+    { name: "get_availability", description: "What he does now, where he is based, and which roles he is open to talking about.", defaultArgs: {} },
     {
       name: "evaluate_role_fit",
-      description:
-        "Deterministic ($0 LLM cost) structured fit assessment matching a role title, region, and required skills against Saurav's verified career evidence and honest gaps.",
-      defaultArgs: {
-        roleTitle: "Staff AI Engineer",
-        region: "Norway / Europe",
-        requiredSkills: ["AI Agents", "TypeScript", "Next.js", "PostgreSQL", "GCP"],
-      },
+      description: "Compares a role and its skills with his work, and names what is missing. A fixed matcher, no LLM.",
+      defaultArgs: { roleTitle: "Staff AI Engineer", region: "Remote", requiredSkills: ["AI agents", "TypeScript", "Next.js", "PostgreSQL", "GCP"] },
     },
-    {
-      name: "get_case_study",
-      description:
-        "Detailed system architecture case study (problem, solution, pipeline nodes, tradeoffs, outcomes) for jboxai, dr-dropin, specc, or ati-motors.",
-      defaultArgs: { slug: "dr-dropin" },
-    },
-    {
-      name: "list_experience",
-      description:
-        "Complete career timeline and education, optionally filtered by domain (all, ai, cloud, autonomy, europe, fullstack).",
-      defaultArgs: { category: "all" },
-    },
-    {
-      name: "get_tech_stack",
-      description:
-        "Production technology stack grouped by domain (ai_agents, frontend, backend, cloud_devops, data) with the exact projects where each was proven.",
-      defaultArgs: { domain: "all" },
-    },
-    {
-      name: "get_engineering_notes",
-      description:
-        "Engineering field notes on flow-first agent planning, zero-cost MCP architecture, and leading teams with coding agents.",
-      defaultArgs: {},
-    },
-    {
-      name: "get_testimonials_and_contact",
-      description:
-        "Verified endorsements from Ymir colleagues, founders, and JboxAI builders (Norway, UK, Global) plus direct contact details.",
-      defaultArgs: {},
-    },
+    { name: "get_case_study", description: "One project in detail: jboxai, dr-dropin, specc or ati-motors.", defaultArgs: { slug: "jboxai" } },
+    { name: "list_experience", description: "Work history and education, optionally by area (all, ai, cloud, autonomy, europe, fullstack).", defaultArgs: { category: "all" } },
+    { name: "get_tech_stack", description: "The technologies he works with, and where he used each of them.", defaultArgs: { domain: "all" } },
+    { name: "get_engineering_notes", description: "Short notes on planning before code, MCP, and working with coding agents.", defaultArgs: {} },
+    { name: "get_testimonials_and_contact", description: "What colleagues and JboxAI users say, and how to reach him.", defaultArgs: {} },
   ],
   resources: [
-    {
-      uri: "portfolio://llms-txt",
-      name: "Portfolio llms.txt Digest",
-      mimeType: "text/markdown",
-    },
-    {
-      uri: "portfolio://resume",
-      name: "Structured JSON Resume",
-      mimeType: "application/json",
-    },
-    {
-      uri: "portfolio://jboxai-architecture",
-      name: "JboxAI Systems Architecture Brief",
-      mimeType: "text/markdown",
-    },
+    { uri: "portfolio://llms-txt", name: "Everything on this site as text", mimeType: "text/markdown" },
+    { uri: "portfolio://resume", name: "Resume as JSON", mimeType: "application/json" },
+    { uri: "portfolio://jboxai-architecture", name: "How JboxAI works", mimeType: "text/markdown" },
   ],
   prompts: [
     {
       name: "evaluate_candidate_for_role",
-      description:
-        "Guides an AI assistant to inspect Saurav's profile, architecture case studies, and role fit to produce an evidence-based hiring memo.",
-      defaultArgs: {
-        roleTitle: "Staff AI Engineer",
-        region: "Europe (Norway / Germany / Netherlands)",
-      },
+      description: "An evidence-based assessment for a role, strengths and gaps both.",
+      defaultArgs: { roleTitle: "Staff AI Engineer", region: "Remote" },
     },
     {
       name: "generate_technical_interview",
-      description:
-        "Produces deep system-design and AI-agent interview questions anchored in JboxAI, Dr.Dropin GCP optimization, and ATI Motors.",
-      defaultArgs: {
-        focusArea: "AI Agent Orchestration & Production Cloud Systems",
-      },
+      description: "Interview questions based on systems he has built.",
+      defaultArgs: { focusArea: "AI agents" },
     },
     {
-      name: "europe_japan_relocation_brief",
-      description:
-        "Summarizes Saurav's international track record (5+ yrs with Norwegian teams, autonomous vehicle & AI systems) for a European or Japanese hiring manager.",
-      defaultArgs: {
-        targetCountry: "Norway",
-      },
+      name: "summarize_for_my_team",
+      description: "A one-page introduction to share with a team.",
+      defaultArgs: { audience: "an engineering team" },
     },
   ],
 } as const;

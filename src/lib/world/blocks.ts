@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { softEdges } from "@/lib/world/pixel-renderer";
+import { elements, elementsGlsl } from "@/lib/world/elements";
 import { seeded, smoothstep } from "@/lib/world/kit";
 
 /**
@@ -56,6 +58,22 @@ export class BlockSet {
   readonly glow: Record<Glow, THREE.MeshStandardMaterial>;
 
   constructor() {
+    // Snow lies on everything that faces up: roofs, crates, the bench
+    this.base.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, elements);
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSpot;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvSpot = position;");
+      s.fragmentShader = s.fragmentShader
+        .replace("#include <common>", `#include <common>\nvarying vec3 vSpot;\n${elementsGlsl}`)
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+float upward = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+bool snowed = uSettled > 0.02 && upward > 0.62 && eNoise(vSpot * 3.1) * 0.75 + 0.12 < uSettled;
+if (snowed) diffuseColor.rgb = SNOW;`
+        )
+        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\nif (snowed) gl_FragColor.a = 0.56;");
+    };
+    this.base.customProgramCacheKey = () => "blocks-snow";
     const lit = () => {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.6 });
       // Glow in the part's own colour
@@ -65,6 +83,7 @@ export class BlockSet {
           "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;"
         );
       };
+      softEdges(m, "lit");
       return m;
     };
     this.glow = { lamp: lit(), window: lit(), beacon: lit() };

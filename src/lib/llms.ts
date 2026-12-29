@@ -1,70 +1,64 @@
 import { PORTFOLIO } from "@/data/portfolio";
 
 export function generateLlmsTxt(baseUrl: string = PORTFOLIO.meta.siteUrl): string {
-  const { profile, availability, metrics, caseStudies, experience, stack, notes, testimonials } =
-    PORTFOLIO;
+  const { profile, now, availability, highlights, caseStudies, experience, stack, notes, testimonials } = PORTFOLIO;
 
   const lines: string[] = [
-    `# ${profile.name} — ${profile.title}`,
+    `# ${profile.name}, ${profile.title}`,
     "",
     `> ${profile.tagline}`,
     "",
+    profile.bio,
+    "",
     `- Website: ${baseUrl}`,
-    `- Live MCP Server (Streamable HTTP, Read-Only, $0 runtime cost): ${baseUrl}/api/mcp`,
-    `- Printable ATS Resume: ${baseUrl}/resume`,
+    `- Resume: ${baseUrl}/resume`,
+    `- MCP server (read-only): ${baseUrl}/api/mcp`,
+    `- Email: ${profile.email}`,
     `- LinkedIn: ${profile.linkedin}`,
     `- GitHub: ${profile.github}`,
-    `- Email: ${profile.email}`,
-    `- Flagship AI Venture: ${profile.jboxUrl} (Co-Founder · 4.6/5 on G2)`,
     "",
-    "## Availability & Relocation",
-    `- Status: ${availability.status}`,
-    `- Current Role: ${availability.currentEmployment}`,
-    `- Visa Sponsorship: ${availability.visaSponsorship}`,
-    `- Target Roles: ${availability.targetRoles.join(" | ")}`,
-    ...availability.targetRegions.map(
-      (r) => `- ${r.region} (${r.markets.join(", ")}): ${r.advantage}`
-    ),
+    `## ${now.title}`,
+    now.intro,
+    ...now.topics.map((t) => `- **${t.name}:** ${t.text}`),
     "",
-    "## Verified Impact Metrics",
-    ...metrics.map((m) => `- **${m.value}** — ${m.label}: ${m.detail}`),
+    "## Highlights",
+    ...highlights.map((h) => `- **${h.title}:** ${h.detail}`),
     "",
-    "## Flagship System Architecture Case Studies",
+    "## Work in detail",
     ...caseStudies.flatMap((cs) => [
-      `### ${cs.index}. ${cs.title} — ${cs.subtitle}`,
-      `- Role: ${cs.role} (${cs.period}) | Region: ${cs.region} | URL: ${cs.url}`,
-      `- Headline Impact: ${cs.headlineMetric}`,
-      `- Summary: ${cs.summary}`,
+      `### ${cs.title}: ${cs.subtitle}`,
+      `${[cs.role, cs.period].filter(Boolean).join(", ")}. ${cs.url}`,
+      "",
+      cs.summary,
       `- Problem: ${cs.problem}`,
-      `- Architecture & Solution: ${cs.solution}`,
-      `- Pipeline: ${cs.architecture.map((n) => `${n.step} ${n.label} (${n.role})`).join(" -> ")}`,
+      `- Approach: ${cs.solution}`,
+      `- How it works: ${cs.architecture.map((n) => n.label).join(" > ")}`,
+      ...cs.outcomes.map((o) => `- Result: ${o}`),
       `- Stack: ${cs.stack.join(", ")}`,
-      `- Outcomes: ${cs.outcomes.join(" | ")}`,
       "",
     ]),
-    "## Career Experience & Education",
+    "## Experience and education",
     ...experience.flatMap((exp) => [
-      `### ${exp.period} — ${exp.role} @ ${exp.company} (${exp.location})`,
-      ...exp.bullets.map((b) => `- ${b}`),
-      `- Stack: ${exp.technologies.join(", ")}`,
+      `### ${exp.role}${exp.id === "assam-university" ? "" : `, ${exp.company}`} (${exp.period})`,
+      ...(exp.id === "assam-university" ? [`- ${exp.company}`] : exp.bullets.map((b) => `- ${b}`)),
       "",
     ]),
-    "## Production Tech Stack",
-    ...stack.map(
-      (cat) =>
-        `- **${cat.label}:** ${cat.items.map((i) => `${i.name} (${i.provenIn})`).join(", ")}`
-    ),
+    "## Stack",
+    ...stack.map((cat) => `- **${cat.label}:** ${cat.items.map((i) => `${i.name} (${i.provenIn})`).join(", ")}`),
     "",
-    "## AI Agent Engineering Field Notes",
-    ...notes.map((n) => `- [${n.number}] **${n.title}** — ${n.summary}`),
+    "## Notes",
+    ...notes.map((n) => `- **${n.title}:** ${n.summary}`),
     "",
-    "## Endorsements & Builder Feedback",
-    ...testimonials.map(
-      (t) => `- "${t.quote}" — ${t.name}, ${t.role} (${t.location})`
-    ),
+    "## What people say",
+    ...testimonials.map((t) => `- "${t.quote}" ${t.name}, ${t.role}`),
     "",
-    "## Connecting via MCP",
-    `Add "${baseUrl}/api/mcp" as a remote Streamable HTTP MCP server in Claude Desktop, Cursor, Antigravity, or Claude Code to invoke tools (get_profile, get_jbox_deep_dive, list_experience, get_case_study, get_tech_stack, get_availability_and_relocation, evaluate_role_fit, get_engineering_notes, get_testimonials_and_contact), read resources, or load interview prompts.`,
+    "## Working together",
+    `- ${availability.status}`,
+    `- Now: ${availability.current}`,
+    `- ${availability.location}`,
+    "",
+    "## Ask with your own AI",
+    `Add "${baseUrl}/api/mcp" as a remote (Streamable HTTP) MCP server in Claude, Cursor or any other client.`,
   ];
 
   return lines.join("\n");
@@ -73,27 +67,26 @@ export function generateLlmsTxt(baseUrl: string = PORTFOLIO.meta.siteUrl): strin
 export function generateJboxArchitectureMarkdown(): string {
   const jbox = PORTFOLIO.caseStudies[0];
   return [
-    `# JboxAI — Flow-First AI Product Builder Architecture`,
+    `# JboxAI: ${jbox.subtitle}`,
     "",
-    `Role: ${jbox.role}`,
-    `Public URL: ${jbox.url} | G2 Rating: 4.6 / 5`,
+    `${jbox.role}. ${jbox.url}`,
+    "",
+    jbox.summary,
     "",
     "## Problem",
     jbox.problem,
     "",
-    "## Architectural Approach",
+    "## Approach",
     jbox.solution,
     "",
-    "## 5-Stage System Pipeline",
-    ...jbox.architecture.map(
-      (node) =>
-        `### ${node.step}. ${node.label} — ${node.role}\n- Technologies: ${node.tech.join(", ")}\n- Detail: ${node.detail}\n`
-    ),
-    "## Key Tradeoffs",
+    "## How it works",
+    ...jbox.architecture.map((node) => `${Number(node.step)}. **${node.label}:** ${node.detail} (${node.tech.join(", ")})`),
+    "",
+    "## Decisions",
     ...jbox.tradeoffs.map((t) => `- ${t}`),
     "",
-    "## Outcomes & Live Shipped Apps",
+    "## Results",
     ...jbox.outcomes.map((o) => `- ${o}`),
-    ...(jbox.selectedBuilds ?? []).map((b) => `- ${b.name} (${b.url}) — ${b.description}`),
+    ...(jbox.selectedBuilds ?? []).map((b) => `- ${b.name}, ${b.description}: ${b.url}`),
   ].join("\n");
 }

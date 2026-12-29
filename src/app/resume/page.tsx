@@ -5,12 +5,12 @@ import { PrintResumeButton } from "@/components/PrintResumeButton";
 import { PORTFOLIO } from "@/data/portfolio";
 
 export const metadata: Metadata = {
-  title: `${PORTFOLIO.profile.name} — Resume`,
-  description: `ATS-friendly technical resume for ${PORTFOLIO.profile.name}, Co-Founder of JboxAI & Technical Lead at Ymir (Norway).`,
+  title: `Resume, ${PORTFOLIO.profile.name}`,
+  description: `${PORTFOLIO.profile.name}, ${PORTFOLIO.profile.title}. Co-founder of JboxAI, tech lead at Ymir.`,
 };
 
 export default function ResumePage() {
-  const { profile, availability, experience, stack } = PORTFOLIO;
+  const { profile, experience, stack } = PORTFOLIO;
 
   return (
     <div className="min-h-screen bg-zinc-100 py-8 text-zinc-900 print:bg-white print:py-0">
@@ -40,20 +40,20 @@ export default function ResumePage() {
         <header className="border-b-2 border-zinc-900 pb-4">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
-              <h1 className="font-display text-3xl font-bold tracking-tight text-zinc-950 uppercase">
+              <h1 className="font-sign text-3xl font-bold tracking-tight text-zinc-950 uppercase">
                 {profile.name}
               </h1>
               <p className="mt-1 text-sm font-semibold text-zinc-700">{profile.title}</p>
             </div>
             <div className="text-left text-xs leading-relaxed text-zinc-700 sm:text-right">
               <p>
-                {profile.email} · {profile.phone}
+                {profile.email}, {profile.phone}
               </p>
               <p>
-                sauravchanda.dev · github.com/SauravChanda · linkedin.com/in/saurav-chanda
+                sauravchanda.dev, github.com/SauravChanda, linkedin.com/in/saurav-chanda
               </p>
               <p className="font-medium text-zinc-900">
-                Open to Relocation (Europe / Nordics & Japan) & Global Remote
+                India, remote with Norwegian teams. Open to relocating.
               </p>
             </div>
           </div>
@@ -65,16 +65,12 @@ export default function ResumePage() {
             Summary
           </h2>
           <p className="mt-1.5 text-xs leading-relaxed text-zinc-800">{profile.bio}</p>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-700">
-            <span className="font-semibold text-zinc-900">Target Roles:</span>{" "}
-            {availability.targetRoles.join(" · ")} — {availability.visaSponsorship}
-          </p>
         </section>
 
         {/* Core Technical Stack */}
         <section className="mt-5">
           <h2 className="border-b border-zinc-300 pb-1 font-mono-code text-xs font-bold tracking-wider text-zinc-950 uppercase">
-            Technical Skills
+            Skills
           </h2>
           <div className="mt-2 space-y-1 text-xs text-zinc-800">
             {stack.map((cat) => (
@@ -89,7 +85,7 @@ export default function ResumePage() {
         {/* Experience */}
         <section className="mt-5">
           <h2 className="border-b border-zinc-300 pb-1 font-mono-code text-xs font-bold tracking-wider text-zinc-950 uppercase">
-            Experience & Flagship Ventures
+            Experience
           </h2>
           <div className="mt-3 space-y-4">
             {experience
@@ -98,10 +94,10 @@ export default function ResumePage() {
                 <div key={exp.id}>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="text-sm font-bold text-zinc-950">
-                      {exp.role} — <span className="font-semibold text-zinc-700">{exp.company}</span>
+                      {exp.role}, <span className="font-semibold text-zinc-700">{exp.company}</span>
                     </h3>
                     <span className="font-mono-code text-[11px] text-zinc-600">
-                      {exp.period} · {exp.location}
+                      {exp.period}, {exp.location}
                     </span>
                   </div>
                   <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-relaxed text-zinc-800">
@@ -110,7 +106,7 @@ export default function ResumePage() {
                     ))}
                   </ul>
                   <p className="mt-1 font-mono-code text-[10px] text-zinc-600">
-                    Stack: {exp.technologies.join(", ")}
+                    {exp.technologies.join(", ")}
                   </p>
                 </div>
               ))}
@@ -124,21 +120,19 @@ export default function ResumePage() {
               Education
             </h2>
             <p className="mt-1 text-xs font-semibold text-zinc-950">
-              B.Tech in Computer Science & Engineering — Assam University
+              B.Tech in Computer Science and Engineering, Assam University
             </p>
-            <p className="text-xs text-zinc-600">2015 – 2019</p>
+            <p className="text-xs text-zinc-600">2015 to 2019</p>
           </div>
           <div>
             <h2 className="font-mono-code text-xs font-bold tracking-wider text-zinc-950 uppercase">
-              Interactive AI Verification
+              Ask with your AI
             </h2>
             <p className="mt-1 text-xs text-zinc-800">
-              Live Read-Only MCP Server:{" "}
+              MCP server:{" "}
               <span className="font-mono-code font-medium">https://sauravchanda.dev/api/mcp</span>
             </p>
-            <p className="text-xs text-zinc-600">
-              Machine-readable digest at sauravchanda.dev/llms.txt (Tools, Resources & Prompts).
-            </p>
+            <p className="text-xs text-zinc-600">Plain text: sauravchanda.dev/llms.txt</p>
           </div>
         </section>
       </article>

@@ -70,9 +70,9 @@ export function WeatherAsk({ open, onClose }: { open: boolean; onClose: () => vo
   if (!open) return null;
   const waiting = status === "asking";
   const [title, text] = !asked || waiting
-    ? ["What's it like outside?", "Share your location and this world takes on your weather: rain, snow, fog, even a thunderstorm, live."]
+    ? ["What's it like outside?", "Share your location and this world takes on your weather and daylight, live. Rain, snow, even a thunderstorm."]
     : status === "live" && report
-      ? [`${report.name}, ${report.temperature}`, "That's your weather now. The weather button in the menu has the others."]
+      ? [`${report.name}, ${report.temperature}`, "That's your sky now. The weather button in the menu has other weather."]
       : status === "failed"
         ? ["No weather yet", "Your location or the weather service didn't answer. Nothing else changes, and you can try again."]
         : ["Fair weather it is", "You can still make it rain or snow yourself, with the weather button in the menu."];
@@ -84,7 +84,7 @@ export function WeatherAsk({ open, onClose }: { open: boolean; onClose: () => vo
         </div>
       )}
       <div className="p-3.5" aria-live="polite">
-        <h2 className="font-display text-xl font-bold leading-tight">{title}</h2>
+        <h2 className="font-title text-xl font-bold leading-tight">{title}</h2>
         <p className="mt-1.5 text-[14px] leading-snug">{text}</p>
         {!over && (
           <>

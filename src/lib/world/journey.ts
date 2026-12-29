@@ -38,7 +38,7 @@ export const STOPS: Stop[] = [
     look: [-0.75, 2.3, -0.5],
     fov: 34,
     mobile: { cam: [7.2, 3.4, 13.9], look: [0.35, 4.0, -0.4], fov: 41 },
-    walker: [-3.3, 0.6],
+    walker: [-2.15, 0.55],
     walkerMobile: [-0.4, 3.4],
     heading: 1.2,
   },
@@ -58,9 +58,9 @@ export const STOPS: Stop[] = [
     look: [-2.15, 0.2, -0.25],
     fov: 36,
     mobile: { cam: [-1.0, 15.6, 11.5], look: [0.6, 0.4, -0.55], fov: 38 },
-    walker: [-3.0, 1.75],
+    walker: [-3.25, 1.2],
     walkerMobile: [0.3, 2.9],
-    heading: 1.1,
+    heading: 1.45,
   },
   {
     // Low and square on: the whole spider on the left, reading the whole screen on the right
@@ -68,9 +68,9 @@ export const STOPS: Stop[] = [
     look: [-0.8, 2.2, 0],
     fov: 38,
     mobile: { cam: [0, 3.2, 13], look: [0.05, 2.15, 0], fov: 43 },
-    walker: [-3.05, 0.9],
+    walker: [-3.05, 0.1],
     walkerMobile: [-1.0, 3.1],
-    heading: 1.2,
+    heading: 1.45,
   },
 ];
 
@@ -122,14 +122,12 @@ export const DAY = [
   },
 ];
 
-/** `flurries` is the light snowfall that belongs to the last stop on a clear night, whatever the weather. */
-export type Light = (typeof DAY)[number] & { flurries: number };
+export type Light = (typeof DAY)[number];
 
 export function makeLight(): Light {
   const a = DAY[0];
   return {
     ...a,
-    flurries: 0,
     top: a.top.clone(),
     horizon: a.horizon.clone(),
     ground: a.ground.clone(),

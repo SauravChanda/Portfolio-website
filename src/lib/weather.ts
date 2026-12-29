@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { setPlace } from "@/lib/world/clock";
 import { CLEAR, lookAt, USUAL, WEATHERS, type Skies, type Weather } from "@/lib/world/weather";
 
 /**
@@ -138,6 +139,8 @@ export function shareLocation(): Promise<boolean> {
       ({ coords }) => {
         remember("yes");
         place = { latitude: coords.latitude.toFixed(1), longitude: coords.longitude.toFixed(1) };
+        // Sunrise and sunset follow from the same rough position, without asking anybody
+        setPlace(Number(place.latitude), Number(place.longitude));
         void fetchWeather().then(done);
       },
       async (error) => {

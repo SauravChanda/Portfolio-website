@@ -16,24 +16,9 @@ type ClientTab = "claude" | "cursor" | "antigravity" | "curl";
 type Pillar = "tools" | "resources" | "prompts";
 
 const PRESETS = [
-  {
-    label: "Staff AI Engineer",
-    roleTitle: "Staff AI Engineer",
-    region: "Europe / Remote",
-    skills: "AI Agents, TypeScript, Next.js, PostgreSQL, GCP",
-  },
-  {
-    label: "AI & Autonomy Platform",
-    roleTitle: "Senior AI & Autonomy Engineer",
-    region: "Global",
-    skills: "AI Agents, React, Node.js, Canvas, Autonomous Vehicles",
-  },
-  {
-    label: "Founding Tech Lead",
-    roleTitle: "Founding Full-Stack & AI Tech Lead",
-    region: "Europe / Global",
-    skills: "AI Agents, NestJS, Supabase, Docker, HIPAA",
-  },
+  { label: "Staff AI Engineer", roleTitle: "Staff AI Engineer", region: "Remote", skills: "AI agents, TypeScript, Next.js, PostgreSQL, GCP" },
+  { label: "Agent platform", roleTitle: "Senior Agent Platform Engineer", region: "Europe", skills: "Agents, Sandboxes, Docker, Node.js" },
+  { label: "AI and robotics", roleTitle: "Senior AI Engineer, Robotics", region: "Anywhere", skills: "AI agents, React, Canvas, Autonomous vehicles" },
 ];
 
 export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
@@ -159,10 +144,10 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
         const pr = overrides?.prompt ?? selectedPrompt;
         const promptArgs =
           pr === "evaluate_candidate_for_role"
-            ? { roleTitle: "Staff AI Engineer", region: "Europe / Global" }
-            : pr === "europe_japan_relocation_brief"
-            ? { targetCountry: "Europe" }
-            : { focusArea: "AI Agent Orchestration & Cloud" };
+            ? { roleTitle: "Staff AI Engineer", region: "Remote" }
+            : pr === "summarize_for_my_team"
+            ? { audience: "an engineering team" }
+            : { focusArea: "AI agents" };
         void executeRpc({
           jsonrpc: "2.0",
           id: Date.now(),
@@ -232,7 +217,7 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Live MCP Server Console"
+      aria-label="Ask your AI about me"
     >
       <div
         className="drawer-in relative flex h-full w-full max-w-[640px] flex-col overflow-y-auto border-l-4 border-verdigris bg-[#f8ebd0] text-ink"
@@ -241,7 +226,7 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
         <div className="flex flex-1 flex-col px-5 py-6 sm:px-9 sm:py-8">
           {/* Header */}
           <div className="flex items-start justify-between gap-6">
-            <h2 className="headline text-[40px] sm:text-[52px]">Ask your AI about me</h2>
+            <h2 className="headline text-[48px]">Ask your AI about me</h2>
             <button
               type="button"
               onClick={onClose}
@@ -281,9 +266,7 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
           {mode === "connect" ? (
             <div className="mt-6 space-y-6">
               <p className="text-base leading-relaxed text-ink">
-                This portfolio exposes a stateless, read-only Model Context Protocol endpoint backed by the same data layer as the site. No LLM runs on my server. Your
-                client supplies the tokens and queries verified facts across{" "}
-                9 tools, 3 resources, and 3 prompts.
+                This site is also a read-only MCP server. Connect your AI, then ask it about my work.
               </p>
 
               {/* Dark code snippet card */}
@@ -335,7 +318,7 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
 
               {/* Quick-run tool links */}
               <div>
-                <p className="font-display text-xl font-bold">
+                <p className="font-title text-xl font-bold">
                   Run a tool
                 </p>
                 <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -553,7 +536,7 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
                             {roleFit.alignmentLevel}, {roleFit.region}
                           </p>
                         </div>
-                        <span className="font-display text-4xl font-bold text-gold">
+                        <span className="font-display text-[48px] font-bold text-gold">
                           {roleFit.scorePercent}%
                         </span>
                       </div>
@@ -577,7 +560,7 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
                     </pre>
                   ) : (
                     <pre className="whitespace-pre-wrap break-words font-mono-code text-xs leading-relaxed text-stencil">
-                      {parsedText ?? "Select a tool above to execute."}
+                      {parsedText ?? "Pick a tool above."}
                     </pre>
                   )}
                 </div>

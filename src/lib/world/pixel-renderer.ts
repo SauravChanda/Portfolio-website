@@ -9,8 +9,9 @@ import type { Skies } from "@/lib/world/weather";
  *
  *  - a one-pixel dark outline round every object
  *  - a one-pixel light line along the edges of built things (spider, benches, containers, cabins)
- *  - contact shade (ambient occlusion) in two flat tones, to go with the cel light (see cel.ts)
+ *  - contact shade (ambient occlusion) in three flat tones, to go with the cel light (see cel.ts)
  *  - the fixed palette, dithered in the sky and distance
+ *  - flat, hand-drawn looking reflections in the lake and in puddles
  */
 
 /** Roughly how many art pixels fill the window. Lower means chunkier. */
@@ -93,6 +94,7 @@ void main() {
 const shadeFragment = /* glsl */ `
 ${shared}
 uniform vec2 uHalfFov;
+uniform sampler2D tColor;
 // Everything is read by pixel number, never by a rounded position. Reading by position once put whole
 // rows on the border between two pixels, and some graphics cards turned those rows dark.
 vec3 viewPos(ivec2 at) {
@@ -102,9 +104,28 @@ vec3 viewPos(ivec2 at) {
   vec2 uv = (vec2(at) + 0.5) / vec2(size);
   return vec3((uv * 2.0 - 1.0) * uHalfFov * -z, z);
 }
+float kindAt(ivec2 at) { return texelFetch(tColor, clamp(at, ivec2(0), textureSize(tColor, 0) - 1), 0).a; }
+// How open a point is, from 0 in a tight corner to 1 in the open, judged by what lies within radius metres
+float closed(ivec2 here, vec3 p, vec3 n, float dist, float bias, float spin, float start, int count, float radius, float strength) {
+  vec2 full = vec2(textureSize(tSurface, 0));
+  float sum = 0.0;
+  for (int i = 0; i < count; i++) {
+    float t = (float(i) + start) / float(count);
+    float a = float(i) * 2.3999632 + spin;
+    vec2 off = vec2(cos(a), sin(a)) * (t * t * 0.9 + 0.1) * radius / dist / uHalfFov * 0.5;
+    ivec2 at = here + ivec2(round(off * full));
+    // Blades of grass are too thin to cast any
+    float kind = kindAt(at);
+    if (kind > 0.25 && kind < 0.42) continue;
+    vec3 v = viewPos(at) - p;
+    float vv = dot(v, v);
+    float f = max(radius * radius - vv, 0.0) / (radius * radius);
+    sum += f * f * max((dot(v, n) - bias) / sqrt(vv + 0.0004), 0.0);
+  }
+  return clamp(1.0 - strength * sum / float(count), 0.0, 1.0);
+}
 void main() {
   ivec2 here = ivec2(gl_FragCoord.xy);
-  vec2 full = vec2(textureSize(tSurface, 0));
   vec3 p = viewPos(here);
   float dist = -p.z;
   if (dist > 60.0) { gl_FragColor = vec4(1.0); return; }
@@ -119,25 +140,19 @@ void main() {
   vec2 cell = mod(floor(gl_FragCoord.xy), 4.0);
   float spin = (cell.x + cell.y * 4.0) * 2.7488936;
   float start = fract((cell.x * 4.0 + cell.y) * 0.618034);
-  const float RADIUS = 1.35;
   float bias = 0.02 + dist * 0.004;
-  float sum = 0.0;
-  for (int i = 0; i < 16; i++) {
-    float t = (float(i) + start) / 16.0;
-    float a = float(i) * 2.3999632 + spin;
-    vec2 off = vec2(cos(a), sin(a)) * (t * t * 0.9 + 0.1) * RADIUS / dist / uHalfFov * 0.5;
-    vec3 v = viewPos(here + ivec2(round(off * full))) - p;
-    float vv = dot(v, v);
-    float f = max(RADIUS * RADIUS - vv, 0.0) / (RADIUS * RADIUS);
-    sum += f * f * max((dot(v, n) - bias) / sqrt(vv + 0.0004), 0.0);
-  }
-  float ao = clamp(1.0 - 5.6 * sum / 16.0, 0.0, 1.0);
+  float ao = closed(here, p, n, dist, bias, spin, start, 16, 1.25, 8.5);
+  // The ground looks further around, so that whatever stands on it gets a pool of shade. On things it would
+  // only leave smudges
+  if (kindAt(here) < 0.9) ao *= closed(here, p, n, dist, bias, spin + 1.0, start, 28, 2.3, 5.0);
   gl_FragColor = vec4(vec3(mix(ao, 1.0, smoothstep(20.0, 55.0, dist))), 1.0);
 }`;
 
-const finalFragment = /* glsl */ `
+/** What the last two passes share. */
+const finalHead = /* glsl */ `
 ${shared}
 uniform sampler2D tColor, tShade;
+float kindAt(ivec2 at) { return texelFetch(tColor, clamp(at, ivec2(0), textureSize(tColor, 0) - 1), 0).a; }
 uniform highp sampler3D tPalette;
 uniform float uFog, uNight, uMist, uTime;
 uniform vec3 uLand[${TONES}], uBuilt[${TONES}], uPlant[${TONES}], uSnow[${TONES}], uAir[${TONES}];
@@ -204,9 +219,10 @@ float shadeAt(ivec2 at, float z) {
       sum += texelFetch(tShade, o, 0).r * k;
       w += k;
     }
-  // Corners get two flat tones of shade, to match the cel light
   float s = sum / w;
-  return 0.42 + 0.26 * smoothstep(0.34, 0.42, s) + 0.32 * smoothstep(0.66, 0.74, s);
+  // Corners get three flat tones of shade, to match the cel light. After dark there is less light to lose
+  float tone = 0.40 + 0.20 * smoothstep(0.27, 0.36, s) + 0.20 * smoothstep(0.49, 0.58, s) + 0.20 * smoothstep(0.68, 0.78, s);
+  return mix(tone, 1.0, 0.3 * uNight);
 }
 
 // Facing of a built surface, or zero for land, plants and sky
@@ -235,8 +251,12 @@ float bayer4(vec2 p) {
   int v = ((x & 1) << 3) | ((i.y & 1) << 2) | (x & 2) | ((i.y & 2) >> 1);
   return (float(v) + 0.5) / 16.0 - 0.5;
 }
+`;
 
-void picture() {
+/** Paints the scene in its final colours. */
+const paintFragment = /* glsl */ `
+${finalHead}
+void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
   const ivec2 dx = ivec2(1, 0), dy = ivec2(0, 1);
   float z = zAt(at);
@@ -245,7 +265,9 @@ void picture() {
   vec3 c = drawn.rgb;
   float zr = zAt(at + dx), zl = zAt(at - dx), zu = zAt(at + dy), zd = zAt(at - dy);
   if (dist < 200.0) {
-    c *= mix(vec3(0.12, 0.13, 0.20), vec3(1.0), mix(1.0, shadeAt(at, z), drawn.a > 0.25 && drawn.a < 0.42 ? 0.3 : 1.0));
+    // Little of it on grass, and on what shines by itself: screens, lamps and the pilot
+    bool spared = (drawn.a > 0.25 && drawn.a < 0.42) || (drawn.a > 0.915 && drawn.a < 0.965);
+    c *= mix(vec3(0.12, 0.13, 0.20), vec3(1.0), mix(1.0, shadeAt(at, z), spared ? 0.3 : 1.0));
 
     // Outline: this pixel is the near side of a jump in depth. Comparing both sides ignores slopes.
     float gx = max(z - zr, z - zl), gy = max(z - zu, z - zd);
@@ -340,6 +362,70 @@ void picture() {
   s *= 1.0 + uFlash * 0.45;
   s = clamp(s + grain * mix(${DITHER_NEAR.toFixed(3)}, ${DITHER.toFixed(3)}, smoothstep(26.0, 70.0, dist)), 0.0, 1.0);
   gl_FragColor = vec4(texture(tPalette, (s * ${(PALETTE_SIZE - 1).toFixed(1)} + 0.5) / ${PALETTE_SIZE.toFixed(1)}).rgb, 1.0);
+}`;
+
+/** Adds what needs the finished picture: reflections, and rain or snow in front of everything. */
+const finishFragment = /* glsl */ `
+${finalHead}
+uniform sampler2D tPainted;
+
+vec3 painted(ivec2 at) { return texelFetch(tPainted, clamp(at, ivec2(0), textureSize(tPainted, 0) - 1), 0).rgb; }
+
+// Reflections the way they are drawn by hand, not the way a mirror shows them: a flat silhouette in the water's own
+// darker tones, cut into strips that slide a whole pixel or two, and breaking into dashes further from the shore.
+// Which pixels it covers is found by following the reflected ray across the picture
+vec3 reflected(vec3 own, vec2 px, float dist) {
+  vec2 full = vec2(textureSize(tSurface, 0));
+  vec3 up = vec3(uTurn[0].y, uTurn[1].y, uTurn[2].y);
+  vec3 p = vec3(((px + 0.5) / full * 2.0 - 1.0) * uHalfFov * dist, -dist);
+  float below = dot(p, up);
+  float rough = clamp(uRain * 0.8 + abs(uSlant) * 0.6, 0.0, 1.0);
+
+  // Two rows make a strip. The water surface is flat, so a neighbouring pixel's place on it is known without looking
+  float strip = floor(px.y * 0.5);
+  float slide = floor(sin(strip * 2.1 + uTime * 0.8) * (0.9 + rough * 1.5) + sin(strip * 0.7 - uTime * 0.5) * 0.7 + 0.5);
+  vec2 from = vec2(px.x + slide, strip * 2.0 + 1.0) + 0.5;
+  vec3 look = vec3((from / full * 2.0 - 1.0) * uHalfFov, -1.0);
+  float down = dot(look, up);
+  if (down > -0.001) return own;
+  p = look * (below / down);
+  vec3 ray = reflect(normalize(p), up);
+
+  float reach = ray.z > 0.0 ? min(60.0, (-p.z - 0.3) / ray.z) : 60.0;
+  vec3 end = p + ray * reach;
+  vec2 span = (end.xy / (-end.z * uHalfFov) * 0.5 + 0.5) * full - from;
+  float cut = 1.0;
+  if (span.y > 0.0) cut = min(cut, (full.y - 1.0 - from.y) / span.y);
+  if (span.x > 0.0) cut = min(cut, (full.x - 1.0 - from.x) / span.x);
+  if (span.x < 0.0) cut = min(cut, -from.x / span.x);
+  float w0 = -1.0 / p.z, w1 = -1.0 / end.z;
+  // Two pixels at a time, so that no gable or mast is stepped over
+  float stride = 2.0 / max(length(span), 1.0);
+  for (int i = 1; i <= 64; i++) {
+    float t = float(i) * stride;
+    if (t > cut) return own;
+    vec2 at = from + span * t;
+    ivec2 o = ivec2(at);
+    float deep = 1.0 / mix(w0, w1, t), there = -zAt(o);
+    // Blades of grass are too fine to draw
+    float kind = kindAt(o);
+    if (kind < 0.42 || deep < there + 0.02 || deep - there > 1.2 + there * 0.10) continue;
+    // Only things that stand up: huts, boats, trees, the crab. Hills would darken half the lake
+    if (kind < 0.6) return own;
+    // Strips go missing in a regular pattern: one in four from halfway down, then every other one, then all
+    float along = (at.y - from.y) / full.y;
+    if (along > dot(vec4(0.20, 0.44, 0.28, 0.40), vec4(equal(vec4(mod(strip, 4.0)), vec4(0.0, 1.0, 2.0, 3.0)))) * (1.0 - 0.35 * rough)) return own;
+    // The same water, a step and a half darker and never pale, so ripples and foam run on through it quietly
+    float best = 9.0;
+    int tone = 0;
+    for (int k = 0; k < ${TONES * 2 - 1}; k++) {
+      float d = distance(own, mix(uAir[k / 2], uAir[min(k / 2 + 1, ${TONES - 1})], float(k % 2) * 0.5));
+      if (d < best) { best = d; tone = k; }
+    }
+    tone = clamp(tone - (uNight > 0.5 ? 2 : 3), 0, 6);
+    return mix(uAir[tone / 2], uAir[min(tone / 2 + 1, ${TONES - 1})], float(tone % 2) * 0.5);
+  }
+  return own;
 }
 
 float drop1(float n) { return fract(sin(n * 78.233) * 43758.5453); }
@@ -371,11 +457,13 @@ float flakes(vec2 px, int sheet, float amount) {
 }
 
 void main() {
-  picture();
-  if (uRain + uSnowfall < 0.01) return;
   ivec2 at = ivec2(gl_FragCoord.xy);
   float dist = -zAt(at);
-  vec3 c = gl_FragColor.rgb;
+  vec4 drawn = texelFetch(tColor, at, 0);
+  vec3 c = painted(at);
+  if (dist < 60.0 && drawn.a < 0.1 && uHaar < 0.6) c = reflected(c, vec2(at), dist);
+  gl_FragColor = vec4(c, 1.0);
+  if (uRain + uSnowfall < 0.01) return;
 
   // Drops land: small rings opening on the ground and on the water
   if (uRain > 0.01 && dist < 26.0 && facing(at) == vec3(0.0) && texelFetch(tColor, at, 0).a < 0.6) {
@@ -402,20 +490,21 @@ void main() {
 /** Same channel: land that also gets the steps between the tones. */
 export const EARTH_ALPHA = 0.46;
 
-/** Marks a surface as plants (light outlines), land (few), blades of grass (few, and little ambient shade) or water (none). It travels in the unused alpha channel. */
-export function softEdges(m: THREE.Material, kind: "plant" | "land" | "blade" | "water") {
-  const code = { plant: "0.75", land: "0.5", blade: "0.35", water: "0.0" }[kind];
+/** Marks a surface as plants (light outlines), land (few), blades of grass (few, and little contact shade), water (none) or things that shine by themselves (little contact shade, which would put them out). It travels in the unused alpha channel. */
+export function softEdges(m: THREE.Material, kind: "plant" | "land" | "blade" | "water" | "lit") {
+  const code = { plant: "0.75", land: "0.5", blade: "0.35", water: "0.0", lit: "0.94" }[kind];
   // Snow is whatever is pale and a little blue. It keeps the outlines of what it lies on
-  const snow = { plant: "0.66", land: "0.56", blade: null, water: null }[kind];
+  const snow = { plant: "0.66", land: "0.56", blade: null, water: null, lit: null }[kind];
   const mark = snow
     ? `bool isSnow = diffuseColor.b > diffuseColor.g && diffuseColor.g > diffuseColor.r && diffuseColor.g > 0.42;\ngl_FragColor.a = isSnow ? ${snow} : ${code};`
     : `gl_FragColor.a = ${code};`;
   const before = m.onBeforeCompile.bind(m);
+  const key = m.customProgramCacheKey();
   m.onBeforeCompile = (s, r) => {
     before(s, r);
     s.fragmentShader = s.fragmentShader.replace("#include <dithering_fragment>", `#include <dithering_fragment>\n${mark}`);
   };
-  m.customProgramCacheKey = () => `soft-${kind}`;
+  m.customProgramCacheKey = () => `soft-${kind}-${key}`;
 }
 
 export interface Air {
@@ -469,6 +558,7 @@ export function createPixelRenderer(
   const normals = withDepth(THREE.UnsignedByteType);
   const art = new THREE.WebGLRenderTarget(4, 4, { ...nearest, type: THREE.HalfFloatType, count: 2, depthBuffer: false });
   const shade = new THREE.WebGLRenderTarget(4, 4, { ...nearest, depthBuffer: false });
+  const painted = new THREE.WebGLRenderTarget(4, 4, { ...nearest, depthBuffer: false });
 
   const palette = buildLookup(PALETTE);
   const tones = createTones();
@@ -495,8 +585,9 @@ export function createPixelRenderer(
     },
     ...flat,
   });
-  const shadeMat = material(shadeFragment, { uHalfFov: { value: new THREE.Vector2() } });
-  const finalMat = material(finalFragment, {
+  const shadeMat = material(shadeFragment, { tColor: { value: art.textures[0] }, uHalfFov: { value: new THREE.Vector2() } });
+  const last = {
+    tPainted: { value: painted.texture },
     tColor: { value: art.textures[0] },
     tShade: { value: shade.texture },
     tPalette: { value: palette },
@@ -525,7 +616,9 @@ export function createPixelRenderer(
     uEye: { value: new THREE.Vector3() },
     uTurn: { value: new THREE.Matrix3() },
     uHalfFov: { value: new THREE.Vector2() },
-  });
+  };
+  const paintMat = material(paintFragment, last);
+  const finishMat = material(finishFragment, last);
   const quad = new FullScreenQuad(resolveMat);
   const ahead = new THREE.Vector3();
   const stood = new THREE.Vector3();
@@ -549,6 +642,7 @@ export function createPixelRenderer(
       normals.setSize(aw * 2, ah * 2);
       art.setSize(aw, ah);
       shade.setSize(aw, ah);
+      painted.setSize(aw, ah);
       texel.value.set(1 / aw, 1 / ah);
       camera.aspect = aw / ah;
       camera.updateProjectionMatrix();
@@ -585,8 +679,8 @@ export function createPixelRenderer(
       renderer.setRenderTarget(shade);
       quad.render(renderer);
 
-      const u = finalMat.uniforms;
-      tones.sample(air.day, air.sky, air.settled);
+      const u = last;
+      tones.sample(air.day, air.sky, air.settled * air.settled * 0.8, air.settled * 0.12);
       u.uFog.value = air.haze;
       u.uNight.value = air.night;
       u.uMist.value = air.mist;
@@ -615,17 +709,20 @@ export function createPixelRenderer(
       // Added up step by step: turning on the spot must not count as travelling
       sideways += (camera.position.x - stood.x) * Math.cos(yaw) + (camera.position.z - stood.z) * Math.sin(yaw);
       stood.copy(camera.position);
-      (u.uShift.value as THREE.Vector2[]).forEach((v, i) => {
+      u.uShift.value.forEach((v, i) => {
         const depth = [4.5, 11, 24][i];
         v.set(yaw * focal + (sideways * focal) / depth, Math.asin(ahead.y) * focal + (camera.position.y * focal) / depth);
       });
-      quad.material = finalMat;
+      quad.material = paintMat;
+      renderer.setRenderTarget(painted);
+      quad.render(renderer);
+      quad.material = finishMat;
       renderer.setRenderTarget(null);
       quad.render(renderer);
     },
     dispose() {
-      [color, normals, art, shade].forEach((t) => t.dispose());
-      [resolveMat, shadeMat, finalMat, normalMat].forEach((m) => m.dispose());
+      [color, normals, art, shade, painted].forEach((t) => t.dispose());
+      [resolveMat, shadeMat, paintMat, finishMat, normalMat].forEach((m) => m.dispose());
       palette.dispose();
       quad.dispose();
     },

@@ -1,23 +1,44 @@
+import { daylight, placeOfZone, stepAt, type Daylight } from "@/lib/world/sun";
+import { ZONES } from "@/lib/world/zones";
+
 /**
- * The time of day in the world comes from the visitor's own clock. It is counted in five steps that
- * run in a circle: 0 dawn, 1 midday, 2 late afternoon, 3 dusk, 4 night, and at 5 it is dawn again.
+ * The time of day in the world comes from the visitor's own clock, and from when the sun rises and sets where they
+ * are. It is counted in five steps that run in a circle: 0 dawn, 1 midday, 2 late afternoon, 3 dusk, 4 night, and at
+ * 5 it is dawn again.
  */
 export const TIMES = ["dawn", "midday", "afternoon", "dusk", "night"] as const;
 export type TimeOfDay = (typeof TIMES)[number];
 
-/** [hour, step]. The light rests on each step for a while and changes gradually between them. */
-const HOURS: [number, number][] = [
-  [0, -1], [5.4, -1], [6.1, 0], [8.5, 0], [10.5, 1], [15, 1], [16.5, 2],
-  [18, 2], [18.5, 3], [19.5, 3], [20.3, 4], [24, 4],
-];
+/** Where the visitor is, once they have shared it for the weather. Until then their time zone gives an idea. */
+let place: [number, number] | null = null;
+let light: Daylight | null = null;
+let lightFor = "";
+let looked = 0;
+
+/** Today's sunrise and sunset. Worked out again when the day, the place or the device's time zone changes. */
+export function daylightNow(): Daylight {
+  const now = Date.now();
+  if (light && now - looked < 10_000 && now >= looked) return light;
+  looked = now;
+  const ahead = -new Date(now).getTimezoneOffset();
+  const [north, east] = place ?? placeOfZone(ZONES, Intl.DateTimeFormat().resolvedOptions().timeZone ?? "", ahead);
+  const key = `${Math.floor((now + ahead * 60_000) / 86_400_000)} ${ahead} ${north} ${east}`;
+  if (!light || key !== lightFor) {
+    light = daylight(north, east, now, ahead);
+    lightFor = key;
+  }
+  return light;
+}
+
+/** Called with the location that was shared for the weather. It is not kept anywhere else. */
+export function setPlace(north: number, east: number) {
+  place = [north, east];
+  looked = 0;
+  window.dispatchEvent(new Event(HOUR_PICKED));
+}
 
 /** Where in the day an hour of the clock falls, from 0 up to 5. */
-export function dayAt(hour: number): number {
-  const i = Math.max(1, HOURS.findIndex(([h]) => hour <= h));
-  const [h0, d0] = HOURS[i - 1];
-  const [h1, d1] = HOURS[i];
-  return (d0 + ((d1 - d0) * (hour - h0)) / (h1 - h0) + 5) % 5;
-}
+export const dayAt = (hour: number) => stepAt(daylightNow(), hour);
 
 /** Hour picked on the dial, until the page is reloaded. */
 let picked: number | null = null;
@@ -28,7 +49,11 @@ function hourAsked(): number | null {
   const time = new URLSearchParams(window.location.search).get("time");
   if (!time) return null;
   const named = TIMES.indexOf(time as TimeOfDay);
-  if (named >= 0) return [7, 12, 17, 19, 23][named];
+  if (named >= 0) {
+    // The hour today that comes closest to it
+    const apart = (h: number) => Math.abs(((dayAt(h) - named + 7.5) % 5) - 2.5);
+    return Array.from({ length: 96 }, (_, q) => q / 4).reduce((best, h) => (apart(h) < apart(best) - 0.01 ? h : best));
+  }
   const [h, m] = time.split(":").map(Number);
   return h >= 0 && h < 24 ? h + (m > 0 && m < 60 ? m / 60 : 0) : null;
 }
@@ -41,7 +66,7 @@ export function hourNow(): number {
   return now.getHours() + now.getMinutes() / 60;
 }
 
-/** Sent on the window when the dial changes the hour. */
+/** Sent on the window when the dial changes the hour, or when we learn where the visitor is. */
 export const HOUR_PICKED = "hourpicked";
 
 /** Shows another hour everywhere, or with null goes back to the visitor's clock. */
@@ -65,21 +90,11 @@ export const dayNow = () => dayAt(hourNow());
  */
 export const timeOfDay = (day: number): TimeOfDay => TIMES[(Math.round(day - 0.12) + 5) % 5];
 
-/** When each time of day begins, in hours, as the page's flat parts see it. */
-const STARTS = (() => {
-  const out: [number, TimeOfDay][] = [];
-  for (let m = 0; m < 24 * 60; m++) {
-    const t = timeOfDay(dayAt(m / 60));
-    if (out[out.length - 1]?.[1] !== t) out.push([Math.round((m / 60) * 100) / 100, t]);
-  }
-  return out;
-})();
-
 /**
  * Runs in the page's head, before anything is drawn, so the loading screen opens at the right time of
  * day. It does the same as `showTime(dayNow())`, which takes over once the page is running.
  */
-export const TIME_SCRIPT = `(function(){try{var s=${JSON.stringify(STARTS)},n=${JSON.stringify(TIMES)},d=new Date(),h=d.getHours()+d.getMinutes()/60,q=new URLSearchParams(location.search).get("time"),t;if(q){if(n.indexOf(q)>=0)t=q;else{var p=q.split(":").map(Number);if(p[0]>=0&&p[0]<24)h=p[0]+(p[1]>0&&p[1]<60?p[1]/60:0)}}for(var i=0;!t&&i<s.length;i++)if(i===s.length-1||h<s[i+1][0])t=s[i][1];document.documentElement.dataset.time=t}catch(e){}})()`;
+export const TIME_SCRIPT = `(function(){try{var n=${JSON.stringify(TIMES)},d=new Date(),a=-d.getTimezoneOffset(),h=d.getHours()+d.getMinutes()/60,q=new URLSearchParams(location.search).get("time"),t=n.indexOf(q)>=0?q:"";if(q&&!t){var p=q.split(":").map(Number);if(p[0]>=0&&p[0]<24)h=p[0]+(p[1]>0&&p[1]<60?p[1]/60:0)}if(!t){var w=(${placeOfZone.toString()})(${JSON.stringify(ZONES)},Intl.DateTimeFormat().resolvedOptions().timeZone||"",a),l=(${daylight.toString()})(w[0],w[1],+d,a);t=n[(Math.round((${stepAt.toString()})(l,h)-0.12)+5)%5]}document.documentElement.dataset.time=t}catch(e){}})()`;
 
 /** Sets the time for everything outside the 3D world: text colour, route bar, loading screen, footer. */
 export function showTime(day: number) {

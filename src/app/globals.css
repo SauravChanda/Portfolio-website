@@ -8,6 +8,26 @@
   font-stretch: 75% 125%;
   font-display: swap;
 }
+/* Drawn for this site: Caprasimo and the italic of Instrument Serif, redrawn on a grid of 24 and 20 squares to
+   the font size. Sharp only at multiples of that. They come in one weight, so bold must not thicken them. */
+@font-face {
+  font-family: "Crab Serif";
+  src: url("/fonts/CrabSerif-24.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Crab Serif Small";
+  src: url("/fonts/CrabSerif-20.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Crab Italic";
+  src: url("/fonts/CrabItalic-20.woff2") format("woff2");
+  font-style: italic;
+  font-display: swap;
+}
 @font-face {
   font-family: "Schibsted Grotesk";
   src: url("/fonts/SchibstedGrotesk-Variable.woff2") format("woff2");
@@ -34,7 +54,12 @@
   --color-stencil-dim: #cdbd9f;
   --color-gold: #ffc94d;
   --color-mint: #8fd6b4;
-  --font-display: "Anek Latin", "Helvetica Neue", Arial, sans-serif;
+  /* Headings, at 24px and its multiples, and small ones at 20px */
+  --font-display: "Crab Serif", "Cooper Black", Georgia, serif;
+  --font-title: "Crab Serif Small", "Cooper Black", Georgia, serif;
+  --font-lead: "Crab Italic", Georgia, serif;
+  /* The resume, and the signs in the 3D world */
+  --font-sign: "Anek Latin", "Helvetica Neue", Arial, sans-serif;
   --font-text: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -124,6 +149,46 @@
     }
   }
 
+  /* About me, next to the pilot himself. The sizes are the ones in AboutDrawer.tsx */
+  .about-live {
+    width: 100%;
+    height: min(56dvh, calc(100dvh - 250px));
+    min-height: 40dvh;
+    border-top-width: 4px;
+  }
+  @media (min-width: 1024px) {
+    .about-live {
+      width: 600px;
+      height: 100%;
+      border-top-width: 0;
+      border-left-width: 4px;
+    }
+  }
+  /* What the pilot says: a bubble cut in the picture's own squares, with its tail pointing down at him */
+  .pilot-bubble {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    translate: -50%;
+    padding: 9px 14px 19px;
+    white-space: nowrap;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--color-ink);
+    background: #fff6e2;
+    clip-path: polygon(
+      0 3px, 3px 3px, 3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px,
+      100% calc(100% - 13px), calc(100% - 3px) calc(100% - 13px), calc(100% - 3px) calc(100% - 10px),
+      calc(50% + 9px) calc(100% - 10px), calc(50% + 9px) calc(100% - 7px), calc(50% + 6px) calc(100% - 7px),
+      calc(50% + 6px) calc(100% - 4px), calc(50% + 3px) calc(100% - 4px), calc(50% + 3px) 100%, 50% 100%,
+      50% calc(100% - 4px), calc(50% - 3px) calc(100% - 4px), calc(50% - 3px) calc(100% - 7px), calc(50% - 3px) calc(100% - 10px),
+      3px calc(100% - 10px), 3px calc(100% - 13px), 0 calc(100% - 13px)
+    );
+  }
+  .pilot-spot:focus-visible {
+    outline: none;
+  }
   .ask-view {
     height: 102px;
   }
@@ -187,12 +252,58 @@
       --px: 1.5px;
     }
   }
+  /* Headlines: a thin italic and a fat serif, both in pixels. Sizes go up in whole pixels per square, or half
+     ones on finer screens, so that the squares stay sharp. See SceneHeadline */
+  .lockup {
+    --w: min(100vw - 40px, var(--phone));
+    --fine: 1;
+    font-weight: 400;
+    @media (min-width: 640px) and (min-aspect-ratio: 21/20) {
+      --w: var(--wide);
+    }
+    @media (min-resolution: 1.9dppx) {
+      --fine: 0.5;
+    }
+  }
+  .lockup .quiet,
+  .lockup .loud {
+    display: block;
+    --size: var(--size-phone);
+    width: max-content;
+    white-space: nowrap;
+    /* A hard edge of light, one square wide, sets the letters off from the scene */
+    text-shadow: var(--square) var(--square) 0 rgb(255 246 226 / 0.6);
+    @media (min-width: 640px) and (min-aspect-ratio: 21/20) {
+      --size: var(--size-wide);
+    }
+  }
+  :root:is([data-time="dusk"], [data-time="night"], [data-weather="storm"]) .lockup > span {
+    text-shadow: var(--square) var(--square) 0 rgb(12 20 28 / 0.75);
+  }
+  .lockup .quiet {
+    --square: calc(1em / 20);
+    font-family: var(--font-lead);
+    font-style: italic;
+    word-spacing: 0.1em;
+    font-size: max(20px, round(down, var(--w) * var(--size), 20px * var(--fine)));
+    line-height: 1;
+  }
+  .lockup .loud {
+    --square: calc(1em / 24);
+    font-family: var(--font-display);
+    font-size: max(24px, round(down, var(--w) * var(--size), 24px * var(--fine)));
+    line-height: calc(22em / 24);
+  }
+  /* A line break for upright windows, which are framed like phones */
+  .fold {
+    @media (min-width: 640px) and (min-aspect-ratio: 21/20) {
+      display: none;
+    }
+  }
   .headline {
     font-family: var(--font-display);
-    font-weight: 700;
-    font-stretch: 100%;
-    line-height: 0.98;
-    letter-spacing: -0.022em;
+    font-weight: 400;
+    line-height: 1;
     text-wrap: balance;
   }
 
@@ -258,20 +369,23 @@
 :root[data-time][data-weather="storm"] {
   --caption: #fff6e2;
 }
-/* The small landscape on the route bar loses its sunshine too */
-.route-view {
+/* The small landscape on the route bar, and the land at the foot of the page, lose their sunshine too */
+.route-view,
+.bank {
   transition: filter 2s;
 }
-:root:is([data-weather="cloudy"], [data-weather="fog"], [data-weather="rain"], [data-weather="snow"]) .route-view {
+:root:is([data-weather="cloudy"], [data-weather="fog"], [data-weather="rain"], [data-weather="snow"]) .route-view,
+:root:is([data-weather="cloudy"], [data-weather="fog"], [data-weather="rain"]) .bank {
   filter: saturate(0.45) brightness(0.88);
 }
-:root[data-weather="storm"] .route-view {
+:root[data-weather="storm"] :is(.route-view, .bank) {
   filter: saturate(0.4) brightness(0.55);
 }
 
 /* Resume and code use these */
 .font-display {
   font-family: var(--font-display);
+  letter-spacing: 0;
 }
 .font-mono-code {
   font-family: var(--font-code);
@@ -288,6 +402,24 @@
   }
   .drawer-in {
     animation: drawer-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .about-live {
+    animation: sheet-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @media (min-width: 1024px) {
+    .about-live {
+      animation-name: side-in;
+    }
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes side-in {
+  from {
+    transform: translateX(100%);
   }
 }
 @keyframes drawer-in {

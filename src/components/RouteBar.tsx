@@ -67,7 +67,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
         <div ref={litRef} className="absolute inset-0">
           <div className={`${layer} route-view bg-[image:var(--art-strip-sky)]`} />
           <span ref={sunRef} className={`pixel-art absolute left-0 top-0 bg-[image:var(--art-sun)] h-[calc(var(--px)*7)] w-[calc(var(--px)*7)] ${sunUp ? "" : "invisible"}`} />
-          <div className={`${layer} route-view bg-[image:var(--art-strip-land)]`} />
+          <div className={`${layer} route-view bg-[image:var(--art-strip-land)] [[data-weather=snow]_&]:bg-[image:var(--art-strip-snow)]`} />
         </div>
       </div>
       <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${stops.length}, 1fr)` }}>

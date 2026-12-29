@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { createArms } from "@/lib/mech/arms";
+import { reach, type Hands, type Play } from "@/lib/world/play";
+import { createPilot, type Pilot } from "@/lib/mech/pilot";
 import { createMechPixelTextures } from "@/lib/mech/pixel-textures";
 import { onSteps, smoothstep } from "@/lib/world/kit";
 import { groundHeight } from "@/lib/world/terrain";
@@ -22,22 +25,38 @@ interface MechLeg {
   footBoot: THREE.Mesh;
 }
 
+/** What the arms are up to: which stop it is at, how much it is there, and whether they should keep out of the way. */
+export interface Job {
+  stop: number;
+  there: number;
+  aside: number;
+  play: Play;
+}
+
 export interface QuadMechController {
   bodyGroup: THREE.Group;
   /** Body and legs together. */
   root: THREE.Group;
   position: THREE.Vector3;
+  /** Which way it faces, turned about the vertical from +Z. */
+  readonly heading: number;
+  /** Just the legs, which can stand between the pilot and a camera. */
+  legs: THREE.Object3D;
   /** How far off the ground it is, in a leap. */
   readonly hop: number;
   /** True from the crouch before a leap until it lands. */
   readonly leaping: boolean;
+  pilot: Pilot;
+  /** Where its claws are in the world. */
+  hands: Hands;
   /** Beam from the front lamp. Off by day. */
   headlight: THREE.SpotLight;
   setLamp: (glow: number) => void;
   teleport: (x: number, z: number, heading: number) => void;
   setTarget: (x: number, z: number, clampLocal?: boolean) => void;
   setDemoWalk: (enabled: boolean) => void;
-  update: (params: { dt: number; elapsed: number; idleHeading?: number }) => void;
+  /** `viewer` is where the camera is, so the pilot can look back at it. */
+  update: (params: { dt: number; elapsed: number; idleHeading?: number; viewer?: THREE.Vector3; waving?: boolean; job?: Job }) => void;
   dispose: () => void;
 }
 
@@ -72,6 +91,8 @@ interface Leap {
   to: THREE.Vector3;
 }
 const BODY_RIDE_H = 0.92;
+/** The cage was built around an empty seat. This much higher, and there is room for a head. */
+const HEADROOM = 0.15;
 
 /**
  * Low-poly 4-legged spider mech with real 2-bone analytical IK: olive armor hull, steel roll-cage,
@@ -157,27 +178,36 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
   dash.rotation.x = -0.35;
   bodyGroup.add(dash);
 
-  const stick = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.05), steelMat);
-  stick.position.set(0.14, 0.52, 0.18);
-  stick.rotation.x = 0.22;
-  bodyGroup.add(stick);
+  // A lever for each arm
+  const levers = [-1, 1].map((side) => {
+    const lever = new THREE.Group();
+    lever.position.set(side * 0.14, 0.4, 0.155);
+    const rod = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.05), steelMat);
+    rod.position.y = 0.12;
+    lever.add(rod);
+    bodyGroup.add(lever);
+    return lever;
+  });
+
+  const pilot = createPilot();
+  bodyGroup.add(pilot.group);
 
   // ── 2. WEATHERED STEEL ROLL-CAGE & OLIVE CANOPY ROOF ─────────────────────
   const cageGroup = new THREE.Group();
   // Front angled windshield A-pillars
   [-0.44, 0.44].forEach((x) => {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.72, 0.09), steelMat);
-    pillar.position.set(x, 0.66, 0.38);
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.72 + HEADROOM, 0.09), steelMat);
+    pillar.position.set(x, 0.66 + HEADROOM / 2, 0.38);
     pillar.rotation.x = -0.36;
     cageGroup.add(pillar);
   });
   // Upper front windshield crossbar + central latch block
   const frontBar = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.1, 0.11), steelMat);
-  frontBar.position.set(0, 0.98, 0.24);
+  frontBar.position.set(0, 0.98 + HEADROOM, 0.22);
   cageGroup.add(frontBar);
 
   const latch = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.14), gearHubMat);
-  latch.position.set(0, 0.99, 0.26);
+  latch.position.set(0, 0.99 + HEADROOM, 0.24);
   cageGroup.add(latch);
 
   // Lower windshield sill bar
@@ -187,17 +217,17 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
 
   // Rear roll-bar hoop behind pilot seat
   [-0.38, 0.38].forEach((x) => {
-    const rPost = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.64, 0.08), steelMat);
-    rPost.position.set(x, 0.66, -0.46);
+    const rPost = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.64 + HEADROOM, 0.08), steelMat);
+    rPost.position.set(x, 0.66 + HEADROOM / 2, -0.46);
     cageGroup.add(rPost);
   });
   const rearBar = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.09, 0.09), steelMat);
-  rearBar.position.set(0, 0.96, -0.46);
+  rearBar.position.set(0, 0.96 + HEADROOM, -0.46);
   cageGroup.add(rearBar);
 
   // Flat olive armor canopy roof connecting front & rear bars
   const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.08, 0.74), hullTopMat);
-  canopyRoof.position.set(0, 1.0, -0.14);
+  canopyRoof.position.set(0, 1.0 + HEADROOM, -0.15);
   cageGroup.add(canopyRoof);
   bodyGroup.add(cageGroup);
 
@@ -238,12 +268,18 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
   antennaPivot.add(antMast);
   bodyGroup.add(antennaPivot);
 
+  // Two arms at the front, with claws
+  const arms = createArms({ steel: steelMat, gear: gearHubMat, shield: legShieldMat }, calm);
+  bodyGroup.add(arms.group);
+
   bodyGroup.traverse((c) => {
     if (c instanceof THREE.Mesh) {
       c.castShadow = true;
       c.receiveShadow = true;
     }
   });
+  // The edge of the roof's shadow would run right across his face
+  pilot.head.traverse((c) => (c.receiveShadow = false));
 
   // ── 4. FOUR ARMORED QUAD-MECH LEGS (Analytical 2-Bone IK + Diagonal Gait) ─
   // Positioned at the 4 corners (±45°, ±135°) matching the iconic chunky spider-walker stance!
@@ -310,6 +346,10 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
       footBoot,
     };
   });
+
+  const hands: Hands = { left: new THREE.Vector3(), right: new THREE.Vector3(), body: new THREE.Vector3(), heading: 0 };
+  const reaches = [reach(), reach()] as const;
+  const dirs: (THREE.Vector3 | undefined)[] = [undefined, undefined];
 
   // Scratch vectors (zero GC allocations)
   const tmpHip = new THREE.Vector3();
@@ -444,12 +484,18 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
     bodyGroup,
     root,
     position,
+    legs: legsGroup,
+    get heading() {
+      return heading;
+    },
     get hop() {
       return leap?.flying ? Math.max(0, lift) : 0;
     },
     get leaping() {
       return leap !== null;
     },
+    pilot,
+    hands,
     headlight,
     setLamp: (glow: number) => {
       headlightMat.emissiveIntensity = glow;
@@ -481,7 +527,7 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
         targetPos = new THREE.Vector3(0, 0, 0);
       }
     },
-    update: ({ dt, elapsed, idleHeading }) => {
+    update: ({ dt, elapsed, idleHeading, viewer, waving = false, job }) => {
       if (demoWalk) {
         // Gentle figure-8 stroll inside the studio floor!
         const tx = Math.sin(elapsed * 0.55) * 1.65;
@@ -682,6 +728,57 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
       antennaPivot.rotation.x = -Math.min(4, Math.max(-4, fwdSpd)) * 0.05 + Math.sin(beat * 3.1) * 0.05;
       antennaPivot.rotation.z = Math.min(4, Math.max(-4, sideSpd)) * 0.05 + Math.cos(beat * 2.6) * 0.04;
 
+      // The pilot looks at whoever is watching, as far as a neck will turn, and ahead when there is steering to do
+      const effortNow = leap ? 1 : Math.min(1, speed / 5);
+      let glance = 0;
+      let tip = 0;
+      if (viewer) {
+        tmpVec.copy(viewer).sub(bodyGroup.position);
+        glance = Math.atan2(tmpVec.x, tmpVec.z) - heading;
+        glance -= Math.round(glance / (Math.PI * 2)) * Math.PI * 2;
+        tip = Math.atan2(tmpVec.y - 0.9, Math.hypot(tmpVec.x, tmpVec.z));
+        // Behind him there is nothing to see
+        if (Math.abs(glance) > 2.3) glance = tip = 0;
+      }
+      const watch = 1 - effortNow * 0.85;
+      pilot.update({
+        dt,
+        elapsed,
+        yaw: Math.max(-1.15, Math.min(1.15, glance)) * watch,
+        pitch: Math.max(-0.3, Math.min(0.45, tip)) * watch,
+        effort: effortNow,
+        waving,
+        pull: arms.pull,
+      });
+      // The places the claws go to, seen from the hull
+      bodyGroup.updateMatrixWorld();
+      tmpQuat.copy(tmpBodyQuat).invert();
+      [job?.play.left, job?.play.right].forEach((r, i) => {
+        const to = reaches[i];
+        if (!r) return void (to.k = 0);
+        to.k = r.k;
+        to.open = r.open;
+        to.tool = r.tool;
+        bodyGroup.worldToLocal(to.at.copy(r.at));
+        to.dir = r.dir ? (dirs[i] ??= new THREE.Vector3()).copy(r.dir).applyQuaternion(tmpQuat) : undefined;
+      });
+      arms.update({
+        dt,
+        elapsed,
+        stop: job?.stop ?? 0,
+        there: job?.there ?? 1,
+        since: job?.play.since ?? 99,
+        reach: reaches,
+        effort: effortNow,
+        airborne,
+        aside: job?.aside ?? 0,
+      });
+      bodyGroup.localToWorld(hands.left.copy(arms.grips[0]));
+      bodyGroup.localToWorld(hands.right.copy(arms.grips[1]));
+      hands.body.copy(position);
+      hands.heading = heading;
+      levers.forEach((l, i) => (l.rotation.x = 0.22 + arms.pull[i] * 0.3));
+
       // ── Quadruped Alternating Diagonal Gait + 2-Bone IK ──────────────────
       let g0Busy = legs.some((l) => l.diagonalGroup === 0 && l.isStepping);
       let g1Busy = legs.some((l) => l.diagonalGroup === 1 && l.isStepping);
@@ -762,6 +859,8 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
     },
     dispose: () => {
       textures.dispose();
+      pilot.dispose();
+      arms.dispose();
       [
         hullFrontMat,
         hullSideMat,

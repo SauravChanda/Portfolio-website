@@ -8,6 +8,8 @@ import { PORTFOLIO, type CaseStudy } from "@/data/portfolio";
 interface WorkbenchFooterProps {
   onJumpToAct: (actIndex: number) => void;
   onInspectStudy: (slug: CaseStudy["slug"]) => void;
+  onOpenAbout: () => void;
+  onOpenAgents: () => void;
   onOpenMcp: () => void;
   onOpenAgentView: () => void;
 }
@@ -17,19 +19,22 @@ const LINK = "text-left underline-offset-4 hover:text-gold hover:underline";
 function Column({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
-      <h3 className="font-display text-xl font-bold text-stencil">{title}</h3>
+      <h3 className="font-title text-xl font-bold text-stencil">{title}</h3>
       <div className="mt-3 flex flex-col items-start gap-2.5 text-base text-stencil-dim">{children}</div>
     </div>
   );
 }
 
-/** Snowbank where the walk meets the dark ground: a ridge line split into lit and shaded facets. */
-const RIDGE = [30, 46, 34, 58, 40, 50, 28, 44, 62, 42, 36, 54, 32, 48, 38, 60, 34];
-const STEP = 1600 / (RIDGE.length - 1);
+/** Edge of the land where the walk ends: how far down it reaches at each step, and a shaded lip under it. Drawn in squares, like the scene. */
+const EDGE = [9, 9, 10, 11, 11, 10, 9, 8, 8, 7, 7, 8, 9, 11, 12, 13, 13, 12, 12, 10, 9, 9, 8, 7, 6, 6, 7, 8, 10, 10, 11, 12, 11, 11, 9, 8, 8, 7, 8, 9, 10, 12, 13, 14, 13, 12, 10, 10, 9, 8, 7, 7, 8, 8, 9, 11, 11, 12, 10, 9];
+const LIP = [2, 3, 3, 2, 3, 4, 3, 3, 2, 2, 3, 3, 4, 3, 3, 2, 3, 3, 2, 3];
+const edge = (extra: (i: number) => number) => `M0 0${EDGE.map((y, i) => `V${y + extra(i)}h1`).join("")}V0Z`;
 
 export function WorkbenchFooter({
   onJumpToAct,
   onInspectStudy,
+  onOpenAbout,
+  onOpenAgents,
   onOpenMcp,
   onOpenAgentView,
 }: WorkbenchFooterProps) {
@@ -39,29 +44,18 @@ export function WorkbenchFooter({
   return (
     <footer className="relative z-20 bg-bark text-stencil">
       <svg
-        viewBox="0 0 1600 70"
+        viewBox={`0 0 ${EDGE.length} 18`}
         preserveAspectRatio="none"
-        className="absolute inset-x-0 -top-px h-10 w-full sm:h-20"
+        shapeRendering="crispEdges"
+        className="bank absolute inset-x-0 -top-px h-10 w-full sm:h-20"
         aria-hidden="true"
       >
-        {RIDGE.slice(0, -1).map((y, i) => {
-          const x0 = i * STEP;
-          const x1 = x0 + STEP * 1.004;
-          const y1 = RIDGE[i + 1];
-          const mid = x0 + STEP * 0.42;
-          return (
-            <g key={i}>
-              <polygon points={`${x0},0 ${x1},0 ${mid},${Math.min(y, y1) * 0.7}`} fill="var(--bank-1)" />
-              <polygon points={`${x0},0 ${mid},${Math.min(y, y1) * 0.7} ${x0},${y}`} fill="var(--bank-2)" />
-              <polygon points={`${x0},${y} ${mid},${Math.min(y, y1) * 0.7} ${x1},${y1}`} fill="var(--bank-3)" />
-              <polygon points={`${mid},${Math.min(y, y1) * 0.7} ${x1},0 ${x1},${y1}`} fill="var(--bank-4)" />
-            </g>
-          );
-        })}
+        <path d={edge((i) => LIP[i % LIP.length])} className="fill-(--bank-shade) [[data-weather=snow]_&]:fill-(--snowbank-shade)" />
+        <path d={edge(() => 0)} className="fill-(--bank) [[data-weather=snow]_&]:fill-(--snowbank)" />
       </svg>
 
       <div className="px-5 pt-24 pb-10 sm:px-8 sm:pt-36">
-        <h2 className="headline -ml-[0.04em] text-[14.1vw] leading-[0.8] font-[800] whitespace-nowrap text-stencil">
+        <h2 className="headline text-[36px] leading-[0.9] whitespace-nowrap min-[420px]:text-[48px] min-[680px]:text-[round(down,12vw,24px)] text-stencil">
           Saurav Chanda
         </h2>
 
@@ -73,13 +67,16 @@ export function WorkbenchFooter({
             Email me
           </a>
           <p className="max-w-[36em] text-base leading-snug text-stencil-dim sm:text-lg">
-            Open to international roles, relocating or remote.
+            Building something with AI agents? I'd like to hear about it.
           </p>
           <SpiderStampIcon scale={2} className="-my-10 ml-auto hidden md:block" />
         </div>
 
         <div className="mt-14 grid grid-cols-2 gap-x-6 gap-y-10 border-t-2 border-verdigris-deep pt-9 md:grid-cols-4">
           <Column title="Work">
+            <button type="button" className={LINK} onClick={onOpenAgents}>
+              AI agents
+            </button>
             <button type="button" className={LINK} onClick={() => onInspectStudy("jboxai")}>
               JboxAI
             </button>
@@ -87,7 +84,7 @@ export function WorkbenchFooter({
               Dr.Dropin
             </button>
             <button type="button" className={LINK} onClick={() => onInspectStudy("specc")}>
-              Specc platform
+              Specc
             </button>
             <button type="button" className={LINK} onClick={() => onInspectStudy("ati-motors")}>
               ATI Motors
@@ -101,7 +98,7 @@ export function WorkbenchFooter({
               JboxAI workbench
             </button>
             <button type="button" className={LINK} onClick={() => onJumpToAct(3)}>
-              Steer the spider
+              Add a stop to the map
             </button>
             <Link href="/resume" className={LINK}>
               Resume
@@ -109,19 +106,22 @@ export function WorkbenchFooter({
           </Column>
           <Column title="For AI agents">
             <button type="button" className={LINK} onClick={onOpenMcp}>
-              Live MCP console
+              Ask your AI about me
             </button>
             <a href="/api/mcp" {...ext}>
-              /api/mcp manifest
+              MCP server
             </a>
             <a href="/llms.txt" {...ext}>
-              /llms.txt digest
+              llms.txt
             </a>
             <button type="button" className={LINK} onClick={onOpenAgentView}>
               Plain text version
             </button>
           </Column>
-          <Column title="Elsewhere">
+          <Column title="Saurav">
+            <button type="button" className={LINK} onClick={onOpenAbout}>
+              About me
+            </button>
             <a href={profile.linkedin} {...ext}>
               LinkedIn
             </a>

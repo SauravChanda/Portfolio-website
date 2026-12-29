@@ -67,8 +67,8 @@ export async function GET(request: NextRequest) {
     {
       name: MCP_SERVER_INFO.name,
       version: MCP_SERVER_INFO.version,
-      protocol: "Model Context Protocol (Streamable HTTP · Stateless JSON-RPC)",
-      runtimeCost: "$0 — read-only structured portfolio server (no hosted LLM)",
+      protocol: "Model Context Protocol (Streamable HTTP, stateless JSON-RPC)",
+      runtimeCost: "None: read-only facts, no LLM runs here",
       owner: PORTFOLIO.profile.name,
       role: PORTFOLIO.profile.title,
       endpoint: `${baseUrl}/api/mcp`,

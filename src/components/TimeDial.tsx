@@ -2,7 +2,8 @@
 
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clockText, dayAt, hourIsPicked, hourNow, pickHour, timeOfDay, type TimeOfDay } from "@/lib/world/clock";
+import { clockText, dayAt, daylightNow, HOUR_PICKED, hourIsPicked, hourNow, pickHour, timeOfDay, type TimeOfDay } from "@/lib/world/clock";
+import type { Daylight } from "@/lib/world/sun";
 import { css, drawFalling, LAND, pick, SKY, TREE, type RGB, type Tones } from "@/lib/world/miniature";
 import { createTones } from "@/lib/world/palette";
 import type { Skies } from "@/lib/world/weather";
@@ -10,7 +11,8 @@ import { skiesNow, useWeather } from "@/lib/weather";
 
 /**
  * A small panel with one control: the time of day. The dial is a whole day drawn as a ring, noon
- * at the top and midnight at the bottom, painted in the colours the world really has at each hour. The
+ * at the top and midnight at the bottom, painted in the colours the world really has at each hour, so day and
+ * night take up as much of it as they do today where the visitor is. The
  * sun sits on it and can be dragged round. It is drawn on a small canvas and enlarged, like the world.
  */
 
@@ -188,7 +190,8 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
   const [picked, setPicked] = useState(false);
   const [focused, setFocused] = useState(false);
   const weather = useWeather();
-  const art = useRef<{ tones: Tones; ring: ImageData } | null>(null);
+  const art = useRef<{ tones: Tones; ring: ImageData; light: Daylight } | null>(null);
+  const light = open ? daylightNow() : null;
 
   // Follows the real clock while nothing has been picked
   useEffect(() => {
@@ -200,15 +203,19 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
     read();
     dialRef.current?.focus({ preventScroll: true });
     const id = window.setInterval(read, 5000);
-    return () => window.clearInterval(id);
+    window.addEventListener(HOUR_PICKED, read);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener(HOUR_PICKED, read);
+    };
   }, [open]);
 
   useEffect(() => {
     const ctx = canvasRef.current?.getContext("2d");
-    if (!open || !ctx) return;
-    if (!art.current) {
-      const tones = createTones();
-      art.current = { tones, ring: drawRing(tones) };
+    if (!light || !ctx) return;
+    if (art.current?.light !== light) {
+      const tones = art.current?.tones ?? createTones();
+      art.current = { tones, ring: drawRing(tones), light };
     }
     const { tones, ring } = art.current;
     const skies = skiesNow();
@@ -218,7 +225,7 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
     if (skies.rain + skies.snow === 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setInterval(draw, 83);
     return () => window.clearInterval(id);
-  }, [open, hour, focused, weather]);
+  }, [light, hour, focused, weather]);
 
   const set = useCallback((h: number) => {
     const next = ((Math.round(h / STEP) * STEP) % 24 + 24) % 24;
@@ -244,7 +251,7 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
     set(hour + by);
   };
 
-  if (!open) return null;
+  if (!light) return null;
   const name = NAMES[timeOfDay(dayAt(hour))];
   return (
     <section
@@ -279,7 +286,7 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
         <canvas ref={canvasRef} width={SIZE} height={SIZE} className="pixel-art h-full w-full" />
       </div>
       <div className="mt-2 flex h-8 items-center justify-between gap-2 pl-1">
-        <span className="pt-0.5 font-display text-lg font-bold leading-none">{name}</span>
+        <span className="pt-0.5 font-title text-xl font-bold leading-none">{name}</span>
         {picked && (
           <button
             type="button"

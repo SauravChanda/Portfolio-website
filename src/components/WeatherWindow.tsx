@@ -178,7 +178,7 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
       }}
     >
       <div className="mb-2 flex h-8 items-center pl-1 pr-8">
-        <span className="pt-0.5 font-display text-lg font-bold leading-none">{name}</span>
+        <span className="pt-0.5 font-title text-xl font-bold leading-none">{name}</span>
       </div>
       <div
         ref={sliderRef}

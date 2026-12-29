@@ -1,0 +1,74 @@
+import * as THREE from "three";
+
+/**
+ * Each stop has one thing going on that shows what its headline says. The spider keeps at it by
+ * itself, and a visitor can set it off as well, by clicking the scene or the button in the caption.
+ */
+
+/** Somewhere in the world for a claw to go. */
+export interface Reach {
+  at: THREE.Vector3;
+  /** How much the claw goes there rather than doing as it likes, 0 to 1. */
+  k: number;
+  open: number;
+  /** How far a held tool sticks out past the claw. The tip of it goes to `at`. */
+  tool: number;
+  /** Which way to point. Straight at it, if left out. */
+  dir?: THREE.Vector3;
+}
+
+/** Where the claws are, for things that are held or thrown. */
+export interface Hands {
+  left: THREE.Vector3;
+  right: THREE.Vector3;
+  /** Which way the spider faces, and where it stands. */
+  heading: number;
+  body: THREE.Vector3;
+}
+
+export interface Play {
+  /** Rough shapes to click on. They are never drawn. */
+  hits: THREE.Object3D[];
+  /** Set it off. `at` is the place that was clicked, if there was one. */
+  act: (at?: THREE.Vector3) => void;
+  /** Seconds since it was last set off. */
+  since: number;
+  left: Reach;
+  right: Reach;
+  /** Where the arrow points until the visitor has tried it. */
+  marker: THREE.Vector3;
+}
+
+export const reach = (): Reach => ({ at: new THREE.Vector3(), k: 0, open: 0.1, tool: 0 });
+
+/** A box that can be clicked but not seen. */
+export function hitBox(parent: THREE.Object3D, size: [number, number, number], at: [number, number, number]) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(...size));
+  m.position.set(...at);
+  m.visible = false;
+  parent.add(m);
+  return m;
+}
+
+/**
+ * Sets a play off now and then while the spider is at its stop: soon after it arrives, then every
+ * `every` seconds. Whatever the visitor does starts the wait again.
+ */
+export function selfStarter(every: number, first = 1.4) {
+  let wait = first;
+  return {
+    reset: () => (wait = every),
+    /** True when it is time. */
+    due(dt: number, here: boolean) {
+      if (!here) {
+        wait = Math.max(wait, first);
+        if (wait > every) wait = every;
+        return false;
+      }
+      wait -= dt;
+      if (wait > 0) return false;
+      wait = every;
+      return true;
+    },
+  };
+}

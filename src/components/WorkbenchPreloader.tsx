@@ -96,7 +96,7 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
           <div className="absolute left-1/2 -translate-x-1/2" style={{ top: (33 - SPIDER_H) * SCALE, width: SPIDER_W * SCALE }}>
             <SpiderStampIcon scale={SCALE} walking className="spider-light" />
           </div>
-          <p role="status" className="absolute inset-x-0 text-center font-display text-xl font-semibold text-(--caption)" style={{ top: 52 * SCALE }}>
+          <p role="status" className="absolute inset-x-0 text-center font-title text-xl font-semibold text-(--caption)" style={{ top: 52 * SCALE }}>
             Calibrating legs…
           </p>
         </div>

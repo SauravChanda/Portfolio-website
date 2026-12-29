@@ -12,6 +12,9 @@ import {
   SIGN_FONT,
   smoothstep,
 } from "@/lib/world/kit";
+import { buildPods, buildYard } from "@/lib/mech/agents";
+import { hitBox, reach, selfStarter, type Hands, type Play } from "@/lib/world/play";
+import { softEdges } from "@/lib/world/pixel-renderer";
 import { paintTexture } from "@/lib/mech/pixel-textures";
 import { buildCabin, cloudParts, groundHeight, WATER_Y } from "@/lib/world/terrain";
 
@@ -19,15 +22,17 @@ import { buildCabin, cloudParts, groundHeight, WATER_Y } from "@/lib/world/terra
 
 export interface Stations {
   roots: THREE.Object3D[];
-  mapHitMesh: THREE.Mesh;
-  addMapWaypoint: (u: number, v: number) => void;
+  /** What goes on at each stop. */
+  plays: Play[];
+  /** Phones are framed upright, with other places in view. */
+  setUpright: (v: boolean) => void;
   /** `f` is the journey position: 0 at the first stop, 4 at the last. */
-  update: (elapsed: number, f: number, light: Light) => void;
+  update: (elapsed: number, f: number, light: Light, dt: number, hands: Hands) => void;
   dispose: () => void;
 }
 
 type V3 = [number, number, number];
-type Station = { root: THREE.Object3D; update: (elapsed: number, f: number, light: Light) => void; dispose: () => void };
+type Station = { root: THREE.Object3D; play: Play; update: (elapsed: number, f: number, light: Light, dt: number, hands: Hands) => void; dispose: () => void };
 
 const INK = "#16262d";
 
@@ -46,7 +51,15 @@ function mechLeg(b: Build, x: number, z: number, h: number, facing = 1) {
 }
 
 // ── JboxAI: a flow map that builds itself, ending in a running app ───────────
-function buildFlowTable(scene: THREE.Scene, set: BlockSet): Station {
+/** Briefs the spider hands in, and what comes out of each. */
+const BRIEFS = [
+  { brief: "Clinic", app: "Bookings" },
+  { brief: "Shop", app: "Orders" },
+  { brief: "Loans", app: "Payments" },
+  { brief: "Staff", app: "Team" },
+] as const;
+
+function buildFlowTable(scene: THREE.Scene, set: BlockSet, calm: boolean): Station {
   const root = new THREE.Group();
   root.position.set(stopX(1) + 1.75, 0, -0.35);
   root.rotation.y = -0.1;
@@ -79,6 +92,20 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet): Station {
   };
 
   // The brief, clipped to a board
+  const paper = screenCanvas(44, 52);
+  const briefMat = new THREE.MeshStandardMaterial({ map: paper.tex, roughness: 0.85 });
+  trash.push(paper.tex, briefMat);
+  const write = (kind: number) => {
+    const c = paper.ctx;
+    c.fillStyle = "#f4efe0";
+    c.fillRect(0, 0, 44, 52);
+    drawText(c, "Brief", 4, 2, 17, INK);
+    drawText(c, BRIEFS[kind].brief, 4, 17, 15, "#df5a24");
+    c.fillStyle = "#857b5e";
+    [33, 24, 29].forEach((w, i) => c.fillRect(5, 33 + i * 6, w, 2.6));
+    paper.tex.needsUpdate = true;
+  };
+  write(0);
   {
     const g = new THREE.Group();
     const b = new Build(set);
@@ -88,16 +115,7 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet): Station {
     b.box([1.02, 0.09, 0.24], "steel", [0, 0.05, 0.02]);
     b.box([0.08, 0.95, 0.08], "bark", [0, 0.45, -0.28], [0.3, 0, 0]);
     g.add(b.build());
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.82, 0.98),
-      sign(44, 52, (c) => {
-        drawText(c, "Brief", 4, 2, 18, INK);
-        c.fillStyle = "#df5a24";
-        c.fillRect(5, 19, 14, 3);
-        c.fillStyle = "#857b5e";
-        [33, 26, 30, 18].forEach((w, i) => c.fillRect(5, 26 + i * 6, w, 2.6));
-      })
-    );
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.98), briefMat);
     m.position.set(0, 0.641, 0.048);
     m.rotation.x = -0.14;
     g.add(m);
@@ -188,6 +206,7 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet): Station {
   // The app: a field monitor drawn live, from wireframe to working screen
   const app = screenCanvas(208, 138);
   const appMat = new THREE.MeshBasicMaterial({ map: app.tex });
+  softEdges(appMat, "lit");
   trash.push(app.tex, appMat);
   {
     const g = new THREE.Group();
@@ -206,6 +225,7 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet): Station {
     addNode(g, [1.58, TOP, 0.05], 0.58);
   }
 
+  let kind = 0;
   const drawApp = (p: number, t: number) => {
     const c = app.ctx;
     c.fillStyle = "#f4efdf";
@@ -222,31 +242,84 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet): Station {
     c.fillRect(0, 16, 36, 122);
     c.fillStyle = wire ? "#c3b999" : "#bdb5a0";
     [22, 16, 22, 13].forEach((w, i) => c.fillRect(7, 28 + i * 17, w, 6));
-    if (p > 0.12) drawText(c, "Bookings", 44, 17, 32, INK);
-    ["#e0a92f", "#df5a24", "#24414b"].forEach((k, i) => {
-      const q = clamp01((p - 0.25 - i * 0.1) / 0.18);
-      const x = 44 + i * 54;
-      c.strokeStyle = "#b9ae8d";
-      c.lineWidth = 2;
-      c.strokeRect(x + 1, 53, 47, 41);
-      if (q > 0) {
+    if (p > 0.12) drawText(c, BRIEFS[kind].app, 44, 17, 32, INK);
+    const tiles = ["#e0a92f", "#df5a24", "#24414b"];
+    const q = (at: number) => clamp01((p - at) / 0.18);
+    if (kind === 1) {
+      // A shop: three things for sale, each with its price
+      tiles.forEach((k, i) => {
+        const x = 44 + i * 54;
+        const on = q(0.25 + i * 0.1);
+        c.fillStyle = "#e0d7bf";
+        c.fillRect(x, 53, 49, 56);
         c.fillStyle = k;
-        c.fillRect(x, 52 + Math.round(43 * (1 - q)), 49, Math.round(43 * q));
+        if (i === 0) c.fillRect(x + 12, 60, 25 * on, 40);
+        else if (i === 1) {
+          c.beginPath();
+          c.arc(x + 24.5, 81, 20 * on, 0, 7);
+          c.fill();
+        } else {
+          c.beginPath();
+          c.moveTo(x + 24.5, 102 - 42 * on);
+          c.lineTo(x + 45, 102);
+          c.lineTo(x + 4, 102);
+          c.fill();
+        }
+        c.fillStyle = on >= 1 ? "#24414b" : "#c2b795";
+        c.fillRect(x, 114, 49 * Math.max(0.3, q(0.55 + i * 0.08)), 12);
+      });
+    } else if (kind === 2) {
+      // Loans: what comes in, month by month
+      [0.35, 0.5, 0.42, 0.7, 0.62, 0.95].forEach((v, i) => {
+        const h = 72 * v * q(0.2 + i * 0.07);
+        c.fillStyle = "#e0d7bf";
+        c.fillRect(44 + i * 27, 54, 21, 72);
+        c.fillStyle = i === 5 ? "#df5a24" : i % 2 ? "#24414b" : "#e0a92f";
+        c.fillRect(44 + i * 27, 126 - h, 21, h);
+      });
+    } else if (kind === 3) {
+      // Staff: a list of people
+      for (let i = 0; i < 4; i++) {
+        const on = q(0.25 + i * 0.11);
+        const y = 54 + i * 20;
+        c.fillStyle = "#e0d7bf";
+        c.fillRect(44, y, 157 * Math.max(0.1, on), 17);
+        if (on < 1) continue;
+        c.fillStyle = [...tiles, "#5d8573"][i];
+        c.beginPath();
+        c.arc(54, y + 8.5, 6.5, 0, 7);
+        c.fill();
+        c.fillStyle = "#857b5e";
+        c.fillRect(67, y + 6, [62, 80, 54, 72][i], 5);
+        c.fillStyle = Math.floor(t * 0.7) % 4 === i ? "#5d8573" : "#c2b795";
+        c.fillRect(178, y + 4, 17, 9);
       }
-      if (q >= 1) drawText(c, String([48, 12, 31][i]), x + 5, 55, 38, "#fffdf4");
-    });
-    for (let i = 0; i < 2; i++) {
-      const q = clamp01((p - 0.5 - i * 0.14) / 0.2);
-      const y = 101 + i * 18;
-      c.fillStyle = "#e0d7bf";
-      c.fillRect(44, y, Math.round(157 * Math.max(0.12, q)), 15);
-      if (q < 1) continue;
-      c.fillStyle = ["#df5a24", "#24414b"][i];
-      c.fillRect(48, y + 4, 8, 8);
-      c.fillStyle = "#857b5e";
-      c.fillRect(62, y + 5, [66, 84][i], 5);
-      c.fillStyle = Math.floor(t * 0.7) % 2 === i ? "#24414b" : "#c2b795";
-      c.fillRect(176, y + 4, 20, 7);
+    } else {
+      tiles.forEach((k, i) => {
+        const on = q(0.25 + i * 0.1);
+        const x = 44 + i * 54;
+        c.strokeStyle = "#b9ae8d";
+        c.lineWidth = 2;
+        c.strokeRect(x + 1, 53, 47, 41);
+        if (on > 0) {
+          c.fillStyle = k;
+          c.fillRect(x, 52 + Math.round(43 * (1 - on)), 49, Math.round(43 * on));
+        }
+        if (on >= 1) drawText(c, String([48, 12, 31][i]), x + 5, 55, 38, "#fffdf4");
+      });
+      for (let i = 0; i < 2; i++) {
+        const on = clamp01((p - 0.5 - i * 0.14) / 0.2);
+        const y = 101 + i * 18;
+        c.fillStyle = "#e0d7bf";
+        c.fillRect(44, y, Math.round(157 * Math.max(0.12, on)), 15);
+        if (on < 1) continue;
+        c.fillStyle = ["#df5a24", "#24414b"][i];
+        c.fillRect(48, y + 4, 8, 8);
+        c.fillStyle = "#857b5e";
+        c.fillRect(62, y + 5, [66, 84][i], 5);
+        c.fillStyle = Math.floor(t * 0.7) % 2 === i ? "#24414b" : "#c2b795";
+        c.fillRect(176, y + 4, 20, 7);
+      }
     }
     app.tex.needsUpdate = true;
   };
@@ -288,17 +361,62 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet): Station {
     return { segs, bead, along, at };
   });
 
+  // The crank that drives it all, on the end of the bench where the spider stands
+  const crank = new THREE.Group();
+  crank.position.set(-2.62, 0.72, 0.62);
+  const CRANK = 0.24;
+  crank.add(
+    new Build(set)
+      .prism(0.17, 0.17, 0.12, 8, "gear", [0.05, 0, 0], [0, 0, Math.PI / 2])
+      .box([0.07, CRANK + 0.08, 0.1], "steel", [-0.05, CRANK / 2, 0])
+      .box([0.24, 0.1, 0.1], "orange", [-0.16, CRANK, 0])
+      .build()
+  );
+  root.add(crank);
+
+  const starter = selfStarter(11, 1.6);
+  const play: Play = {
+    hits: [hitBox(root, [5.2, 2.9, 2.4], [0, 1.4, 0])],
+    act() {
+      if (play.since < 0.8) return;
+      play.since = calm ? 5 : 0;
+      if (calm) turnPage();
+      starter.reset();
+    },
+    since: 99,
+    left: reach(),
+    right: reach(),
+    marker: new THREE.Vector3(stopX(1) - 0.2, 2.75, -0.3),
+  };
+  const turnPage = () => {
+    kind = (kind + 1) % BRIEFS.length;
+    write(kind);
+  };
   let last = -1;
+  let spin = 0;
+  const at = new THREE.Vector3();
   return {
     root,
-    update(elapsed, f) {
+    play,
+    update(elapsed, f, _light, dt) {
       root.visible = f > -0.2 && f < 2.1;
+      const was = play.since;
+      play.since += dt;
       if (!root.visible) return;
-      const p = smoothstep(0.42, 1.12, f) * 1.12;
-      nodes.forEach((n) => n.obj.scale.setScalar(Math.max(0.0001, popIn((p - n.at) / 0.24))));
+      if (!calm && starter.due(dt, Math.abs(f - 1) < 0.04)) play.act();
+      const s = play.since;
+      // The new brief is slapped onto the board, and only then does anything move
+      if (was < 0.72 && s >= 0.72) turnPage();
+      const scrolled = smoothstep(0.42, 1.12, f) * 1.12;
+      const replay = s < 0.5 ? lerp(1.12, 0.1, smoothstep(0.05, 0.45, s)) : s < 1 ? 0.1 : 0.1 + ((s - 1) / 3.4) * 1.02;
+      const p = Math.min(scrolled, replay);
+      nodes.forEach((n, i) => {
+        const size = popIn((p - n.at) / 0.24);
+        n.obj.scale.setScalar(Math.max(0.0001, i === 0 && s < 5 ? Math.min(popIn((scrolled - n.at) / 0.24), s > 0.72 ? 0.9 + 0.1 * popIn((s - 0.72) / 0.3) : 1) : size));
+      });
       pipes.forEach((k, i) => {
         const q = (p - k.at) / 0.16;
-        k.segs.forEach((s) => (s.g.visible = q >= s.end));
+        k.segs.forEach((g) => (g.g.visible = q >= g.end));
         k.bead.visible = q > 1;
         k.along((elapsed * 0.4 + i * 0.23) % 1, k.bead.position);
       });
@@ -306,6 +424,19 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet): Station {
         last = elapsed;
         drawApp(clamp01((p - 0.66) / 0.42), elapsed);
       }
+      // One claw on the crank: fast while it builds, idling after
+      const working = s > 0.9 && s < 4.6;
+      if (!calm) spin += dt * (working ? 8.5 : 2.2);
+      crank.rotation.x = spin;
+      const near = 1 - smoothstep(0.03, 0.2, Math.abs(f - 1));
+      crank.updateWorldMatrix(true, false);
+      play.left.at.copy(crank.localToWorld(at.set(-0.2, CRANK, 0)));
+      play.left.k = near;
+      play.left.open = 0.12;
+      // The other brings the brief
+      play.right.at.copy(root.localToWorld(at.set(-2.0, 1.36, 0.36)));
+      play.right.k = near * smoothstep(0.38, 0.66, s) * (1 - smoothstep(0.86, 1.2, s));
+      play.right.open = 0.1;
     },
     dispose() {
       disposeTree(root);
@@ -314,8 +445,8 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet): Station {
   };
 }
 
-// ── Cloud: sixteen containers on a quay. Clouds carry twelve of them off ────
-function buildQuay(scene: THREE.Scene, set: BlockSet): Station {
+// ── Agents: sixteen containers on a quay. Clouds carry twelve of them off, and the spider keeps adding more ──
+function buildQuay(scene: THREE.Scene, set: BlockSet, calm: boolean): Station & { pods: THREE.Object3D; setUpright: (v: boolean) => void } {
   const root = new THREE.Group();
   root.position.set(stopX(2) + 1.6, 0, -0.5);
   scene.add(root);
@@ -451,6 +582,38 @@ function buildQuay(scene: THREE.Scene, set: BlockSet): Station {
     lifts.push({ grp, order: lifts.length, seed: rand() * 6, home: grp.position.clone() });
   });
 
+  // How many are at work, on a board at the end of the quay
+  const count = screenCanvas(66, 58);
+  const countMat = new THREE.MeshStandardMaterial({ map: count.tex, roughness: 0.85 });
+  trash.push(count.tex, countMat);
+  const tell = (n: number) => {
+    const c = count.ctx;
+    c.fillStyle = "#24414b";
+    c.fillRect(0, 0, 66, 58);
+    drawText(c, "Agents", 6, 2, 18, "#ffc94d");
+    c.textAlign = "center";
+    drawText(c, String(n), 33, 17, 42, "#fff3dc");
+    c.textAlign = "left";
+    count.tex.needsUpdate = true;
+  };
+  tell(1);
+  const board = new THREE.Group();
+  board.position.set(2.95, 0.1, 1.25);
+  board.rotation.y = -0.3;
+  board.add(
+    new Build(set)
+      .box([1.4, 1.24, 0.12], "steel", [0, 1.12, 0], [0, 0, 0], true)
+      .box([0.12, 0.6, 0.12], "gear", [-0.45, 0.25, -0.02])
+      .box([0.12, 0.6, 0.12], "gear", [0.45, 0.25, -0.02])
+      .build()
+  );
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 1.12), countMat);
+  face.position.set(0, 1.12, 0.064);
+  board.add(face);
+  root.add(board);
+  const pods = buildPods(scene, set, cloudProto[0], tell, calm);
+  pods.play.hits.push(hitBox(root, [6.4, 6, 4.6], [0.4, 3, -0.2]));
+
   // A small ferry crossing behind
   const b = new Build(set);
   const hull = (y0: number, y1: number, grow: number) => {
@@ -475,7 +638,14 @@ function buildQuay(scene: THREE.Scene, set: BlockSet): Station {
 
   return {
     root,
-    update(elapsed, f, light) {
+    pods: pods.root,
+    play: pods.play,
+    setUpright: (v: boolean) => {
+      pods.setUpright(v);
+      board.position.set(v ? 0.95 : 2.95, 0.1, v ? 2.0 : 1.25);
+    },
+    update(elapsed, f, light, dt, hands) {
+      pods.update(elapsed, f, dt, hands);
       root.visible = f > 0.9 && f < 3.1;
       boat.visible = f > 0.9 && f < 2.72;
       if (!root.visible) return;
@@ -501,6 +671,7 @@ function buildQuay(scene: THREE.Scene, set: BlockSet): Station {
     dispose() {
       disposeTree(root);
       disposeTree(boat);
+      pods.dispose();
       [stay, ...go, ...cloudProto].forEach(disposeTree);
       ropeGeo.dispose();
       cloudMat.dispose();
@@ -509,8 +680,8 @@ function buildQuay(scene: THREE.Scene, set: BlockSet): Station {
   };
 }
 
-// ── ATI Motors: a live site map the mech can be steered across ───────────────
-function buildMapYard(scene: THREE.Scene, set: BlockSet) {
+// ── ATI Motors: a map editor. Put a stop on the map and a vehicle drives to it ──
+function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station {
   const W = 288;
   const H = 200;
   const PW = 5.3;
@@ -562,7 +733,7 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet) {
   mapHitMesh.position.y = TOP;
   root.add(mapHitMesh);
   // Lets the sheds and the mech cast real shadows onto the drawn map
-  const shadeMat = new THREE.ShadowMaterial({ opacity: 0.4, color: 0x0d0d08 });
+  const shadeMat = new THREE.ShadowMaterial({ opacity: 0.55, color: 0x0d0d08 });
   const shade = new THREE.Mesh(hitGeo, shadeMat);
   shade.position.y = TOP + 0.003;
   shade.receiveShadow = true;
@@ -604,9 +775,179 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet) {
     .prism(0.08, 0.11, 0.05, 6, "gear", [0, 0.025, 0])
     .box([0.3, 0.17, 0.04], "orange", [0.15, 0.42, 0])
     .build();
-  const clicks: { x: number; y: number; born: number; pin: THREE.Group }[] = [];
   let now = 0;
   let last = -1;
+
+  // ── Routes ──────────────────────────────────────────────────────────────
+  // The free floor in squares of six map pixels, with room for a vehicle round every shed
+  const CELL = 6;
+  const COLS = W / CELL;
+  const ROWS = Math.floor(H / CELL);
+  const freeAt = (x: number, y: number) =>
+    x > 10 && y > 10 && x < W - 10 && y < H - 10 && !sheds.some(([bx, by, bw, bh]) => Math.abs(x - bx) < bw / 2 + 11 && Math.abs(y - by) < bh / 2 + 11);
+  const free = Array.from({ length: COLS * ROWS }, (_, i) => freeAt(((i % COLS) + 0.5) * CELL, (Math.floor(i / COLS) + 0.5) * CELL));
+  type P2 = [number, number];
+  /** The nearest free square to a point. */
+  const square = (x: number, y: number) => {
+    let best = 0;
+    let far = Infinity;
+    free.forEach((ok, i) => {
+      if (!ok) return;
+      const d = Math.hypot(((i % COLS) + 0.5) * CELL - x, (Math.floor(i / COLS) + 0.5) * CELL - y);
+      if (d < far) {
+        far = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+  const middle = (i: number): P2 => [((i % COLS) + 0.5) * CELL, (Math.floor(i / COLS) + 0.5) * CELL];
+  const clear = (a: P2, b: P2) => {
+    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3);
+    for (let i = 1; i < n; i++) if (!freeAt(lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n))) return false;
+    return true;
+  };
+  /** The shortest way between two points, round the sheds. */
+  const findWay = (from: P2, to: P2): P2[] => {
+    const start = square(...from);
+    const goal = square(...to);
+    const cost = new Float32Array(free.length).fill(Infinity);
+    const back = new Int32Array(free.length).fill(-1);
+    const open = [goal];
+    cost[goal] = 0;
+    while (open.length) {
+      let k = 0;
+      for (let i = 1; i < open.length; i++) if (cost[open[i]] < cost[open[k]]) k = i;
+      const at = open.splice(k, 1)[0];
+      if (at === start) break;
+      const cx = at % COLS;
+      const cy = Math.floor(at / COLS);
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const x = cx + dx;
+          const y = cy + dy;
+          if ((!dx && !dy) || x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+          const i = y * COLS + x;
+          const c = cost[at] + Math.hypot(dx, dy);
+          if (!free[i] || c >= cost[i] - 1e-6) continue;
+          cost[i] = c;
+          back[i] = at;
+          if (!open.includes(i)) open.push(i);
+        }
+    }
+    const way: P2[] = [from];
+    for (let i = start; i >= 0; i = back[i]) way.push(middle(i));
+    // Cut the corners that need no square by square walking
+    const out: P2[] = [way[0]];
+    for (let i = 0; i < way.length - 1; ) {
+      let j = way.length - 1;
+      while (j > i + 1 && !clear(way[i], way[j])) j--;
+      out.push(way[j]);
+      i = j;
+    }
+    return out;
+  };
+
+  /** Stops still to be made, the first one being driven to. */
+  const stopsAhead: { x: number; y: number; born: number; gone: number; pin: THREE.Group }[] = [];
+  const lead = { way: null as P2[] | null, gone: 0, back: false, pause: 0, loop: tugs[0].off };
+  const starter = selfStarter(9, 1.5);
+  const suggestions: P2[] = [[140, 165], [262, 112], [70, 140], [118, 80], [215, 172], [30, 108]];
+  let suggested = 0;
+  const play: Play = {
+    hits: [mapHitMesh],
+    act(at) {
+      let x: number;
+      let y: number;
+      if (at) {
+        x = ((at.x - root.position.x) / PW + 0.5) * W;
+        y = ((at.z - root.position.z) / PD + 0.5) * H;
+      } else [x, y] = suggestions[suggested++ % suggestions.length];
+      [x, y] = middle(square(x, y));
+      starter.reset();
+      play.since = 0;
+      newest.set(root.position.x + toX(x), TOP, root.position.z + toZ(y));
+      if (stopsAhead.length >= 5) return;
+      const pin = pinProto.clone();
+      pin.position.set(toX(x), TOP, toZ(y));
+      root.add(pin);
+      stopsAhead.push({ x, y, born: now, gone: 0, pin });
+      // Turn round if it was on its way home
+      if (lead.back) {
+        lead.way = null;
+        lead.back = false;
+      }
+    },
+    since: 99,
+    left: reach(),
+    right: reach(),
+    marker: new THREE.Vector3(root.position.x + 0.1, 1.5, 0.6),
+  };
+  const pencil = new THREE.Vector3();
+  /** Where the newest stop is. */
+  const newest = new THREE.Vector3();
+
+  /** Drives the first vehicle: round the loop, off to each stop, and home again. */
+  const drive = (dt: number) => {
+    const { obj } = tugs[0];
+    const here: P2 = [(obj.position.x / PW + 0.5) * W, (obj.position.z / PD + 0.5) * H];
+    if (lead.pause > 0) {
+      lead.pause -= dt;
+      return;
+    }
+    if (!lead.way) {
+      const goal = stopsAhead.find((k) => !k.gone);
+      if (goal) {
+        lead.way = findWay(here, [goal.x, goal.y]);
+        lead.gone = 0;
+      } else {
+        lead.loop = (lead.loop + dt * 0.026) % 1;
+        loop.getPointAt(lead.loop, obj.position);
+        loop.getTangentAt(lead.loop, tan);
+        obj.rotation.y = Math.atan2(tan.x, tan.z);
+        return;
+      }
+    }
+    lead.gone += dt * 46;
+    let left = lead.gone;
+    const way = lead.way;
+    for (let i = 1; i < way.length; i++) {
+      const [ax, ay] = way[i - 1];
+      const [bx, by] = way[i];
+      const long = Math.hypot(bx - ax, by - ay);
+      if (left < long) {
+        const u = left / long;
+        obj.position.set(toX(lerp(ax, bx, u)), TOP, toZ(lerp(ay, by, u)));
+        let turn = Math.atan2(toX(bx) - toX(ax), toZ(by) - toZ(ay)) - obj.rotation.y;
+        turn -= Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
+        obj.rotation.y += turn * Math.min(1, dt * 10);
+        return;
+      }
+      left -= long;
+    }
+    // Arrived
+    const end = way[way.length - 1];
+    obj.position.set(toX(end[0]), TOP, toZ(end[1]));
+    lead.way = null;
+    if (lead.back) {
+      lead.back = false;
+      return;
+    }
+    const done = stopsAhead.find((k) => !k.gone);
+    if (done) done.gone = now;
+    lead.pause = 0.7;
+    if (!stopsAhead.some((k) => !k.gone)) {
+      // Home to the nearest point of the loop
+      let best = 0;
+      loopPx.forEach(([x, y], i) => {
+        if (Math.hypot(x - end[0], y - end[1]) < Math.hypot(loopPx[best][0] - end[0], loopPx[best][1] - end[1])) best = i;
+      });
+      lead.way = findWay(end, [loopPx[best][0], loopPx[best][1]]);
+      lead.gone = 0;
+      lead.back = true;
+      lead.loop = best / (loopPx.length - 1);
+    }
+  };
 
   const draw = (elapsed: number, reveal: number) => {
     const c = map.ctx;
@@ -659,53 +1000,69 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet) {
       c.globalAlpha = 1;
     });
 
-    if (clicks.length) {
-      c.fillStyle = "#ff7a3c";
-      for (let i = 1; i < clicks.length; i++) {
-        const a = clicks[i - 1];
-        const d = clicks[i];
-        const m = Math.ceil(Math.hypot(d.x - a.x, d.y - a.y) / 4);
-        for (let k = 0; k <= m; k++) c.fillRect(Math.round(lerp(a.x, d.x, k / m)) - 1, Math.round(lerp(a.y, d.y, k / m)) - 1, 2, 2);
-      }
-      const w = clicks[clicks.length - 1];
-      const pulse = ((elapsed - w.born) * 0.9) % 1;
-      const r = Math.round(4 + pulse * 14);
-      c.globalAlpha = 1 - pulse;
+    // The way ahead, from the vehicle to each stop in turn
+    const ahead = stopsAhead.filter((k) => !k.gone);
+    if (ahead.length) {
+      const { obj } = tugs[0];
       c.strokeStyle = "#ff7a3c";
-      c.lineWidth = 2;
-      c.strokeRect(Math.round(w.x) - r, Math.round(w.y) - r, r * 2, r * 2);
-      c.globalAlpha = 1;
+      c.lineWidth = 3.4;
+      c.beginPath();
+      c.moveTo((obj.position.x / PW + 0.5) * W, (obj.position.z / PD + 0.5) * H);
+      if (lead.way && !lead.back) {
+        let run = 0;
+        lead.way.slice(1).forEach(([x, y], i) => {
+          run += Math.hypot(x - lead.way![i][0], y - lead.way![i][1]);
+          if (run > lead.gone) c.lineTo(x, y);
+        });
+      }
+      c.stroke();
+      ahead.forEach((k) => {
+        const pulse = ((elapsed - k.born) * 0.9) % 1;
+        const w = Math.round(4 + pulse * 14);
+        c.globalAlpha = 1 - pulse;
+        c.lineWidth = 2;
+        c.strokeRect(Math.round(k.x) - w, Math.round(k.y) - w, w * 2, w * 2);
+        c.globalAlpha = 1;
+      });
     }
     map.tex.needsUpdate = true;
   };
 
   return {
     root,
-    mapHitMesh,
-    addWaypoint(u: number, v: number) {
-      const x = Math.max(10, Math.min(W - 10, u * W));
-      const y = Math.max(10, Math.min(H - 10, (1 - v) * H));
-      const pin = pinProto.clone();
-      pin.position.set(toX(x), TOP, toZ(y));
-      root.add(pin);
-      clicks.push({ x, y, born: now, pin });
-      if (clicks.length > 5) root.remove(clicks.shift()!.pin);
-    },
-    update(elapsed: number, f: number) {
+    play,
+    update(elapsed, f, _light, dt) {
       now = elapsed;
+      play.since += dt;
       root.visible = f > 1.9 && f < 4;
       if (!root.visible) return;
-      tugs.forEach(({ obj, off }) => {
-        const u = (elapsed * 0.026 + off) % 1;
-        loop.getPointAt(u, obj.position);
-        loop.getTangentAt(u, tan);
-        obj.rotation.y = Math.atan2(tan.x, tan.z);
+      // Nothing to suggest while the visitor's own stops are still being made
+      if (!calm && starter.due(dt, Math.abs(f - 3) < 0.04 && !stopsAhead.length)) play.act();
+      drive(dt);
+      const u = (elapsed * 0.026 + tugs[1].off) % 1;
+      loop.getPointAt(u, tugs[1].obj.position);
+      loop.getTangentAt(u, tan);
+      tugs[1].obj.rotation.y = Math.atan2(tan.x, tan.z);
+      stopsAhead.forEach((k) => {
+        const off = k.gone ? clamp01((elapsed - k.gone - 0.25) / 0.3) : 0;
+        k.pin.scale.setScalar(Math.max(0.001, 1.5 * popIn((elapsed - k.born) / 0.45) * (1 - off)));
       });
-      clicks.forEach((k) => k.pin.scale.setScalar(Math.max(0.001, popIn((elapsed - k.born) / 0.45))));
+      while (stopsAhead.length && stopsAhead[0].gone && elapsed - stopsAhead[0].gone > 0.6) root.remove(stopsAhead.shift()!.pin);
       if (elapsed - last > 0.11 || elapsed < last) {
         last = elapsed;
         draw(elapsed, smoothstep(2.3, 2.95, f));
       }
+      // The pencil goes over the lane by the near edge, and darts out for every new stop
+      const near = 1 - smoothstep(0.03, 0.2, Math.abs(f - 3));
+      const t = calm ? 0 : onSteps(elapsed, 12);
+      const dart = smoothstep(0, 0.12, play.since) * (1 - smoothstep(0.55, 0.9, play.since));
+      pencil.set(root.position.x + toX(34) + Math.sin(t * 2.3) * 0.16, TOP + 0.05, root.position.z + toZ(120) + Math.cos(t * 1.4) * 0.42);
+      play.right.at.copy(pencil).lerp(newest, dart * 0.6);
+      play.right.tool = 0.86;
+      play.right.k = near;
+      play.left.at.set(root.position.x - PW / 2 - 0.12, 0.3 + Math.max(0, Math.sin(t * 5)) * 0.14, root.position.z + PD / 2 - 0.2);
+      play.left.k = near;
+      play.left.open = 0.1;
     },
     dispose() {
       disposeTree(root);
@@ -717,8 +1074,17 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet) {
   };
 }
 
-// ── MCP: a field computer left running in the snow ───────────────────────────
-function buildTerminal(scene: THREE.Scene, set: BlockSet): Station {
+// ── MCP: a field computer left running outside a cabin ───────────────────────────
+/** What a visitor's AI might ask, and what this site would tell it. Lines are short, because the screen is seen small. */
+const ANSWERS = [
+  ["his work?", "JboxAI: AI", "agents that", "build apps"],
+  ["agents?", "Many at once", "in sandboxes", "with memory"],
+  ["leads teams?", "Yes. At Ymir", "since 2021"],
+  ["robots?", "Yes. Maps for", "autonomous", "vehicles"],
+  ["say hello?", "sauravchanda9", "@gmail.com"],
+] as const;
+
+function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Station {
   const root = new THREE.Group();
   root.position.set(stopX(4) + 1.55, 0, -0.35);
   scene.add(root);
@@ -747,7 +1113,6 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet): Station {
   b.prism(0.015, 0.03, 1.0, 6, "bark", [-0.95, 2.76, -0.6]);
   b.box([0.18, 0.14, 0.18], "gear", [-0.95, 2.32, -0.6]);
   b.rock([0.075, 0.075, 0.075], "beacon", [-0.95, 3.3, -0.6], 0, 0);
-  b.rock([1.16, 0.2, 0.52], "snow", [0.04, 2.34, -0.42], 2, 0.08, 2);
   // Keyboard, one block per key
   b.box([1.95, 0.14, 0.76], "steel", [-0.05, 0.31, 0.92], [0.1, 0, 0]);
   // Few and large, so the gaps between them still show
@@ -773,6 +1138,7 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet): Station {
   const H = 194;
   const crt = screenCanvas(W, H);
   const scrMat = new THREE.MeshBasicMaterial({ map: crt.tex });
+  softEdges(scrMat, "lit");
   const scrGeo = new THREE.PlaneGeometry(1.74, 1.172);
   const scr = new THREE.Mesh(scrGeo, scrMat);
   scr.position.set(0, 1.5, 0.342);
@@ -805,76 +1171,124 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet): Station {
   porch.position.set(2.2, 1.5, -2.6);
   root.add(lantern, glow, porch);
 
-  // Slow snowfall around the last stop
-  const N = 420;
-  const flakes = new Float32Array(N * 3);
-  const rnd = seeded(31);
-  for (let i = 0; i < N; i++) {
-    flakes[i * 3] = stopX(4) - 9 + rnd() * 18;
-    flakes[i * 3 + 1] = rnd() * 7;
-    flakes[i * 3 + 2] = -7 + rnd() * 13;
-  }
-  const fall = new THREE.BufferGeometry();
-  fall.setAttribute("position", new THREE.BufferAttribute(flakes, 3));
-  const flake = screenCanvas(16, 16, 2);
-  flake.ctx.fillStyle = "#fff";
-  flake.ctx.beginPath();
-  flake.ctx.arc(8, 8, 7, 0, 7);
-  flake.ctx.fill();
-  const fallMat = new THREE.PointsMaterial({ map: flake.tex, color: 0xf2f7ff, size: 0.06, transparent: true, depthWrite: false, opacity: 0 });
-  const snow = new THREE.Points(fall, fallMat);
-  snow.frustumCulled = false;
-  scene.add(snow);
-
   // Short and large: the full command is behind the button beside the headline
   const lines = ["claude mcp", "add saurav"];
-  const total = lines.reduce((s, l) => s + l.length, 0);
-  const draw = (elapsed: number, since: number) => {
+  const total = lines.reduce((n, l) => n + l.length, 0);
+  let asked = -1;
+  const draw = (elapsed: number, since: number, s: number) => {
     const c = crt.ctx;
     c.fillStyle = "#1a1720";
     c.fillRect(0, 0, W, H);
     c.fillStyle = "#262430";
     c.fillRect(6, 6, W - 12, H - 12);
-    let left = Math.floor(clamp01(since / 3.2) * total);
-    drawText(c, "$", 14, 14, 36, "#ff7a3c", "code");
-    lines.forEach((l, i) => {
-      drawText(c, l.slice(0, Math.max(0, left)), 48, 14 + i * 40, 36, "#f7f1df", "code");
-      left -= l.length;
-    });
-    if (since > 3.6) drawText(c, "Connected", 14, 101, 36, "#ffc94d", "code");
-    if (since > 4.4) drawText(c, "9 tools", 48, 143, 36, "#ede9d5", "code");
-    if (Math.floor(elapsed * 1.8) % 2 === 0) {
+    const block = (x: number, y: number) => {
+      if (Math.floor(elapsed * 1.8) % 2) return;
       c.fillStyle = "#df5a24";
-      c.fillRect(14, 148, 20, 30);
+      c.fillRect(x, y, 18, 28);
+    };
+    if (asked < 0) {
+      let left = Math.floor(clamp01(since / 3.2) * total);
+      drawText(c, "$", 14, 14, 36, "#ff7a3c", "code");
+      lines.forEach((l, i) => {
+        drawText(c, l.slice(0, Math.max(0, left)), 48, 14 + i * 40, 36, "#f7f1df", "code");
+        left -= l.length;
+      });
+      if (since > 3.6) drawText(c, "Connected", 14, 101, 36, "#ffc94d", "code");
+      if (since > 4.4) drawText(c, "9 tools", 48, 143, 36, "#ede9d5", "code");
+      block(14, 148);
+    } else if (s < PLUGGED) {
+      drawText(c, "No signal", 48, 76, 34, "#6b6675", "code");
+    } else {
+      const [question, ...answer] = ANSWERS[asked];
+      drawText(c, ">", 14, 14, 33, "#ff7a3c", "code");
+      drawText(c, question.slice(0, Math.floor((s - PLUGGED - 0.15) * 16)), 40, 14, 33, "#ffc94d", "code");
+      let left = Math.floor((s - PLUGGED - 1.3) * 22);
+      let y = 58;
+      answer.forEach((l) => {
+        if (left > 0) drawText(c, l.slice(0, left), 14, y, 33, "#f7f1df", "code");
+        left -= l.length;
+        y += 38;
+      });
+      if (left > 0) block(14, y + 2);
     }
     crt.tex.needsUpdate = true;
   };
+
+  // The socket the spider plugs into, on a post of its own beside the desk
+  const socket = new THREE.Group();
+  socket.position.set(-2.55, 0, 0.75);
+  socket.rotation.y = -0.15;
+  socket.add(
+    new Build(set)
+      .box([0.4, 0.12, 0.4], "boot", [0, 0.06, 0])
+      .box([0.14, 0.8, 0.14], "steel", [0, 0.45, 0])
+      .box([0.36, 0.52, 0.5], "olive", [0, 1.02, 0])
+      .box([0.05, 0.3, 0.3], "dark", [-0.19, 1.02, 0])
+      .box([0.1, 0.08, 0.1], "gear", [0, 1.32, 0])
+      .build()
+  );
+  // Its cable, along the ground to the desk
+  const wire = new Build(set);
+  ([[[0.1, 0.8, 0], [0.4, 0.06, 0]], [[0.4, 0.06, 0], [1.1, 0.05, -0.2]], [[1.1, 0.05, -0.2], [1.6, 0.4, -0.6]]] as [V3, V3][]).forEach(([p, q]) => {
+    const v = new THREE.Vector3(...q).sub(new THREE.Vector3(...p));
+    const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.clone().normalize()));
+    wire.box([0.055, v.length() + 0.04, 0.055], "dark", [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], [e.x, e.y, e.z]);
+  });
+  socket.add(wire.build());
+  const lampOn = new Build(set).box([0.15, 0.13, 0.15], "mint", [0, 1.41, 0]).build();
+  const lampOff = new Build(set).box([0.15, 0.13, 0.15], "beacon", [0, 1.41, 0]).build();
+  socket.add(lampOn, lampOff);
+  root.add(socket);
+
+  /** Seconds from pulling the plug to being connected again. */
+  const PLUGGED = 0.85;
+  const starter = selfStarter(9, 7.5);
+  const play: Play = {
+    hits: [hitBox(desk, [3.8, 2.9, 3], [0, 1.4, 0.2]), hitBox(socket, [1, 1.7, 1], [0, 0.8, 0])],
+    act() {
+      if (play.since < PLUGGED) return;
+      asked = (asked + 1) % ANSWERS.length;
+      play.since = calm ? PLUGGED + 5 : 0;
+      starter.reset();
+    },
+    since: 99,
+    left: reach(),
+    right: reach(),
+    marker: new THREE.Vector3(stopX(4) + 1.45, 2.95, 0.6),
+  };
+  const at = new THREE.Vector3();
+  const along = new THREE.Vector3();
 
   let started = -1;
   let last = -1;
   return {
     root,
-    update(elapsed, f, light) {
+    play,
+    update(elapsed, f, light, dt) {
       root.visible = f > 2.7;
+      play.since += dt;
       const night = light.aurora;
-      snow.visible = light.flurries > 0.05;
-      fallMat.opacity = light.flurries * 0.85;
       lantern.intensity = night * (5 + Math.sin(elapsed * 9) * 0.25 + Math.sin(elapsed * 23) * 0.15);
       glow.intensity = night * 2.2;
       porch.intensity = night * 14;
       if (!root.visible) return;
       if (f > 3.55 && started < 0) started = elapsed;
-      if (f < 3.1) started = -1;
-      if (snow.visible) {
-        const p = fall.attributes.position as THREE.BufferAttribute;
-        for (let i = 0; i < N; i++) {
-          let y = p.getY(i) - 0.006 - (i % 5) * 0.0011;
-          if (y < 0) y = 7;
-          p.setY(i, y);
-          p.setX(i, p.getX(i) + Math.sin(elapsed * 0.6 + i) * 0.0013);
-        }
-        p.needsUpdate = true;
+      if (f < 3.1) {
+        started = -1;
+        asked = -1;
       }
+      if (!calm && starter.due(dt, f > 3.96)) play.act();
+      const s = play.since;
+      const near = smoothstep(3.8, 3.97, f);
+      const out = smoothstep(0, 0.28, s) * (1 - smoothstep(0.5, PLUGGED, s));
+      const connected = near > 0.9 && (s >= PLUGGED || s > 90);
+      lampOn.visible = connected;
+      lampOff.visible = !connected;
+      socket.updateWorldMatrix(true, false);
+      play.left.at.copy(socket.localToWorld(at.set(-0.62 - out * 0.42, 1.02 + out * 0.08, 0)));
+      play.left.dir = along.set(1, -0.02, 0).applyQuaternion(socket.quaternion);
+      play.left.k = near;
+      play.left.open = 0.22;
       smoke.forEach((m, i) => {
         const t = (elapsed * 0.08 + i / smoke.length) % 1;
         m.position.set(3.75 + t * 1.2 + Math.sin(i * 2.1) * 0.12, cabin.position.y + 4.1 + t * 2.4, -5.9);
@@ -882,7 +1296,7 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet): Station {
       });
       if (elapsed - last > 0.06 || elapsed < last) {
         last = elapsed;
-        draw(elapsed, started < 0 ? 0 : elapsed - started);
+        draw(elapsed, started < 0 ? 0 : elapsed - started, s);
       }
     },
     dispose() {
@@ -890,21 +1304,31 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet): Station {
       smokeMat.dispose();
       crt.tex.dispose();
       scrMat.dispose();
-      flake.tex.dispose();
-      fall.dispose();
-      fallMat.dispose();
     },
   };
 }
 
-export function buildStations(scene: THREE.Scene, set: BlockSet): Stations {
-  const yard = buildMapYard(scene, set);
-  const all = [buildFlowTable(scene, set), buildQuay(scene, set), yard, buildTerminal(scene, set)];
+export function buildStations(scene: THREE.Scene, set: BlockSet, calm: boolean): Stations {
+  const start = buildYard(scene, set, calm);
+  const table = buildFlowTable(scene, set, calm);
+  const quay = buildQuay(scene, set, calm);
+  const yard = buildMapYard(scene, set, calm);
+  const terminal = buildTerminal(scene, set, calm);
+  const all = [table, quay, yard, terminal];
   return {
-    roots: all.map((s) => s.root),
-    mapHitMesh: yard.mapHitMesh,
-    addMapWaypoint: yard.addWaypoint,
-    update: (elapsed, f, light) => all.forEach((s) => s.update(elapsed, f, light)),
-    dispose: () => all.forEach((s) => s.dispose()),
+    roots: [start.root, ...all.map((s) => s.root), quay.pods],
+    plays: [start.play, ...all.map((s) => s.play)],
+    setUpright(v) {
+      start.setUpright(v);
+      quay.setUpright(v);
+    },
+    update(elapsed, f, light, dt, hands) {
+      start.update(elapsed, f, dt, hands);
+      all.forEach((s) => s.update(elapsed, f, light, dt, hands));
+    },
+    dispose() {
+      start.dispose();
+      all.forEach((s) => s.dispose());
+    },
   };
 }

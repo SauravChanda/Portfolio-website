@@ -12,6 +12,13 @@ import * as THREE from "three";
 /** Brightness of half light and of the shade, where full light is 1. */
 const HALF = 0.5;
 const SHADE = 0.0;
+/** How much of the light from the sky still reaches a cast shadow, and a side turned away from the sun. */
+const CAST = 0.36;
+const TURNED = 0.8;
+/** The same two under a closed sky, where light comes from everywhere, and how much of the direct light a shadow still takes. */
+const CAST_DULL = 0.84;
+const TURNED_DULL = 0.94;
+const DIRECT_DULL = 0.35;
 
 const helpers = /* glsl */ `
 // Each step is a narrow ramp, not a jump, so a surface eases into its next tone as the sun moves
@@ -19,7 +26,11 @@ float celStep(float at, float x) { return smoothstep(at - 0.035, at + 0.035, x);
 float celLight(float x) {
   return mix(${SHADE.toFixed(2)}, ${HALF.toFixed(2)}, celStep(0.16, x)) + ${(1 - HALF).toFixed(2)} * celStep(0.52, x);
 }
-float celShadow(float x) { return smoothstep(0.38, 0.62, x); }
+// How hard shadows are: 1 in sunshine, 0 under cloud. It travels as the light's own shadow intensity
+float celHard = 1.0;
+float celShadow(float x) { return smoothstep(mix(0.0, 0.38, celHard), mix(1.0, 0.62, celHard), x); }
+// What the sun's shadow map says about this spot: 1 in the open
+float celSun = 1.0;
 // Sky light from above, from the side, and from below
 float celSky(float x) { return 0.18 + 0.34 * celStep(0.36, x) + 0.34 * celStep(0.8, x); }
 // Lamps fall off in rings, each half as bright as the last
@@ -44,8 +55,18 @@ const swaps: Swap[] = [
   ],
   [
     "lights_fragment_begin",
-    /getShadow\( directionalShadowMap\[ i \]([^;]*?)\) : 1\.0;/,
-    "celShadow( getShadow( directionalShadowMap[ i ]$1) ) : 1.0;",
+    /getShadow\( directionalShadowMap\[ i \]([^;]*?)directionalLightShadow\.shadowIntensity([^;]*?)\) : 1\.0;/,
+    `mix( 1.0, ( celHard = directionalLightShadow.shadowIntensity, celSun = celShadow( getShadow( directionalShadowMap[ i ]$1 1.0$2) ) ), mix( ${DIRECT_DULL.toFixed(2)}, 1.0, celHard ) ) : 1.0;`,
+  ],
+  // Shadows are a tone of their own, instead of only the absence of sun
+  [
+    "lights_fragment_end",
+    /$/,
+    `
+#if NUM_DIR_LIGHTS > 0 && defined( USE_SHADOWMAP )
+	reflectedLight.indirectDiffuse *= mix( mix( ${TURNED_DULL.toFixed(2)}, ${TURNED.toFixed(2)}, celHard ), mix( mix( ${CAST_DULL.toFixed(2)}, ${CAST.toFixed(2)}, celHard ), 1.0, celSun ), celStep( 0.1, dot( geometryNormal, directionalLights[ 0 ].direction ) ) );
+#endif
+`,
   ],
   ["lights_pars_begin", "float hemiDiffuseWeight = 0.5 * dotNL + 0.5;", "float hemiDiffuseWeight = celSky( 0.5 * dotNL + 0.5 );"],
   [

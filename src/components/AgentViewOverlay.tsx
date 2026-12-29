@@ -28,7 +28,7 @@ export function AgentViewOverlay({ llmsTxt, onExitAgentMode }: AgentViewOverlayP
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-verdigris-deep bg-[#33221a] px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
             <Terminal className="h-4 w-4 text-tangerine-lit" />
-            <span className="font-display text-lg font-bold text-stencil">
+            <span className="font-title text-xl font-bold text-stencil">
               Plain text version (/llms.txt)
             </span>
           </div>

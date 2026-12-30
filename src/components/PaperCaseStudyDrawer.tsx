@@ -9,10 +9,11 @@ interface PaperCaseStudyDrawerProps {
   onClose: () => void;
 }
 
-/** Stills from the walk. Specc has no scene of its own. */
+/** Stills from the walk. */
 const STILLS: Partial<Record<CaseStudy["slug"], string>> = {
   jboxai: "/stills/jboxai.webp",
-  "dr-dropin": "/stills/cloud.webp",
+  "dr-dropin": "/stills/clinic.webp",
+  specc: "/stills/specc.webp",
   "ati-motors": "/stills/robots.webp",
 };
 

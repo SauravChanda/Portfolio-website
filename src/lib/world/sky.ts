@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CELL, CLOUDS } from "@/lib/world/clouds";
 import type { Light } from "@/lib/world/journey";
 import type { Skies } from "@/lib/world/weather";
 
@@ -22,6 +23,7 @@ varying vec3 vDir;
 uniform vec3 uTop, uHorizon, uSun, uSunDir;
 uniform float uGlow, uStars, uAurora, uTime, uTall, uFacing;
 uniform samplerCube uFar;
+uniform sampler2D uShapes;
 uniform float uSnowy, uMurk, uFromLeft;
 uniform float uDusk, uCover, uGrey, uStorm, uFlash, uBolt, uBoltAt, uDrift, uVeiled;
 
@@ -33,54 +35,66 @@ float noise(vec2 p) {
              mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 
-// The upper outline of a row of round puffs, no two alike
-float puffs(float x, float seed) {
-  float best = 0.0;
-  for (int k = -1; k <= 1; k++) {
-    float c = floor(x) + float(k);
-    float r = 0.55 + 0.35 * hash(vec2(c, seed));
-    float off = (x - c - 0.5 - (hash(vec2(c, seed + 4.0)) - 0.5) * 0.5) / r;
-    best = max(best, sqrt(max(0.0, 1.0 - off * off)) * (0.5 + 0.5 * hash(vec2(c, seed + 9.0))));
-  }
-  return best;
-}
+// How light the lowest clouds are against the air round them: top, middle and underside
+const vec3 LOWEST = vec3(1.25, 1.05, 0.93);
 
-// Heaped clouds in five depths, the nearest highest up. Every cloud has its own place, width and height, a round top
-// that catches the light, a second row of puffs in its shade, and a darker base. As the cover grows more of them
-// appear, they swell, and in the end they lie over one another in front of a grey sheet
+// Heaped clouds in five depths, the nearest highest up and largest. Their shapes are painted beforehand (see clouds.ts), and
+// here they get their light: four flat tones, by which way each puff faces. As the cover grows more of them appear, they
+// swell, and in the end they lie over one another in front of a grey sheet
 vec3 heaps(vec3 col, float az, float el) {
   // Heights are measured on a flat wall ahead, so nothing bends round the view
   float day = 1.0 - clamp(uDusk * 1.6, 0.0, 1.0);
-  vec3 bright = mix(uHorizon, vec3(1.0), 0.62 * (1.0 - uGrey) * day) * (1.12 - 0.10 * uGrey + 1.0 * uGrey * (1.0 - day));
+  vec3 bright = mix(uHorizon, vec3(1.0), 0.62 * (1.0 - uGrey) * day) * (1.12 - 0.10 * uGrey + (0.30 + 1.0 * uGrey) * (1.0 - day));
   vec3 body = mix(uHorizon, uTop, 0.35) * mix(1.02, 0.82, uGrey);
   vec3 base = mix(uHorizon, uTop, 0.75) * mix(0.96, 0.60, uGrey);
   // After sunset the text is light, so the clouds behind it keep their glow for the horizon
-  bright = mix(bright, body, 0.72 * (1.0 - day) * (1.0 - uGrey) * smoothstep(0.10, 0.22, el));
+  bright = mix(bright, body, 0.45 * (1.0 - day) * (1.0 - uGrey) * smoothstep(0.10, 0.22, el));
   float closed = smoothstep(0.65, 1.0, uCover);
-  col = mix(col, mix(uHorizon, body, smoothstep(0.02, 0.30, el)), closed * 0.85 * (1.0 - uVeiled));
+  // The air low down, behind the mountains: pale behind dark slopes, and dark behind white ones. The clouds down there are
+  // seen through a lot of it. They are small and flat, and have no dark undersides left, so that they stay lighter than any
+  // slope in front of them and its outline is never lost
+  vec3 strip = mix(uHorizon * mix(1.10, 1.26, 1.0 - day), mix(uHorizon, uTop, 0.72) * mix(0.78, 0.62, 1.0 - day), uSnowy);
+  float covered = smoothstep(0.08, 0.45, uCover);
+  col = mix(col, strip, covered * (1.0 - smoothstep(0.10, 0.22, el)) * (1.0 - uVeiled));
+  // White stands out only against blue
+  col = mix(col, mix(col, uTop, 0.55) * 0.93, covered * (1.0 - closed) * day * smoothstep(0.10, 0.30, el) * (1.0 - uVeiled));
+  col = mix(col, mix(strip, body, smoothstep(0.16, 0.34, el)), closed * 0.85 * (1.0 - uVeiled));
   for (int j = 0; j < 5; j++) {
     float n = float(j);
-    float x = az * (5.4 - 0.8 * n) + uDrift * (0.16 + 0.10 * n) + n * 17.3;
+    float often = 5.6 - 1.9 * n + 0.22 * n * n;
+    float x = az * often + uDrift * (0.16 + 0.10 * n) + n * 17.3;
     for (int k = -1; k <= 1; k++) {
       float c = floor(x) + float(k);
       vec2 id = vec2(c, n * 7.0);
-      float grow = smoothstep(0.0, 0.32, uCover * 1.27 - hash(id) * 0.95);
+      float grow = smoothstep(0.0, 0.32, uCover * 1.27 - hash(id) * mix(1.35, 0.95, closed));
       if (grow < 0.04) continue;
-      float wide = (0.40 + 0.36 * hash(id + 1.3)) * mix(0.6, 1.15, grow) * (1.0 + 0.3 * closed);
-      float u = (x - c - 0.5 - (hash(id + 2.7) - 0.5) * 0.7) / wide;
-      if (abs(u) >= 1.0) continue;
-      float dome = sqrt(1.0 - u * u);
-      float foot = 0.05 + 0.072 * n + 0.010 * n * n + (hash(id + 3.9) - 0.5) * (0.075 + 0.02 * n);
-      float tall = (0.052 + 0.024 * n) * (0.65 + 0.7 * hash(id + 5.1)) * mix(0.5, 1.0, grow) * dome;
-      // Most of the sky is nowhere near this cloud, so stop before the costly part
-      if (el > foot + tall * 1.26 || el < foot - tall * 0.6) continue;
-      float top = foot + tall * (0.42 + 0.66 * puffs(x * 5.0, n + c) + 0.18 * puffs(x * 12.0, n + 20.0));
-      float bottom = foot - tall * (0.14 + closed * 0.45 * puffs(x * 4.0 + 0.4, n + 80.0));
-      if (el > top || el < bottom) continue;
-      float inner = foot + tall * (0.16 + 0.62 * puffs(x * 5.0 + 0.55, n + c + 40.0) + 0.14 * puffs(x * 12.0, n + 60.0));
-      vec3 paint = el > inner ? bright : el > foot + tall * (0.02 + 0.16 * puffs(x * 6.0, n + 33.0)) ? body : base;
-      // The low, far ones fade into the air
-      col = mix(col, mix(paint, uHorizon, 0.5 - 0.12 * n), 1.0 - uVeiled);
+      float wide = (0.46 + 0.34 * hash(id + 1.3)) * mix(0.6, 1.15, grow) * (1.0 + 0.3 * closed);
+      vec2 at = vec2((x - c - 0.5 - (hash(id + 2.7) - 0.5) * 0.7) / wide, 0.0);
+      float foot = 0.07 + 0.060 * n + 0.012 * n * n + (hash(id + 3.9) - 0.5) * (0.055 + 0.025 * n);
+      at.y = (el - foot) * often / wide;
+      at.y *= 1.12;
+      // Most of the sky is nowhere near this cloud
+      if (abs(at.x) > ${CELL.span.toFixed(3)} || at.y < -${CELL.under.toFixed(3)} || at.y > ${CELL.tall.toFixed(3)}) continue;
+      float turned = hash(id + 6.1) < 0.5 ? -1.0 : 1.0;
+      // Far off they are long and low
+      float which = hash(id + 8.3);
+      which = foot < 0.12 ? ${(CLOUDS.across * CLOUDS.down - CLOUDS.low).toFixed(1)} + floor(which * ${CLOUDS.low.toFixed(1)}) : floor(which * ${(CLOUDS.across * CLOUDS.down).toFixed(1)});
+      vec2 cell = vec2(mod(which, ${CLOUDS.across.toFixed(1)}), floor(which / ${CLOUDS.across.toFixed(1)}));
+      vec4 there = texture2D(uShapes, (cell + vec2(at.x * turned / ${(CELL.span * 2).toFixed(3)} + 0.5, (at.y + ${CELL.under.toFixed(3)}) / ${(CELL.under + CELL.tall).toFixed(3)})) / vec2(${CLOUDS.across.toFixed(1)}, ${CLOUDS.down.toFixed(1)}));
+      if (there.a < 0.5) continue;
+      vec2 facing = (there.rg * 2.0 - 1.0) * vec2(turned, 1.0);
+      // Under a closed sky there is no side to be lit from. Only the large shapes are left
+      facing = mix(facing, vec2(at.x * 0.5, there.b * 1.6 - 0.7), 0.55 * closed);
+      // As on a ball, so that the edge between light and shade is a bow on every puff
+      float lit = dot(vec3(facing, sqrt(max(0.0, 1.0 - dot(facing, facing)))), normalize(vec3(mix(0.42, -0.42, uFromLeft), 0.86, 0.42)));
+      // The lowest part gets no sun at all
+      lit -= 0.50 * (1.0 - smoothstep(0.0, 0.26, there.b));
+      vec3 shade = mix(body, base, 0.5);
+      vec3 paint = lit > 0.50 ? bright : lit > 0.10 ? body : lit > -0.32 ? shade : base;
+      float near = smoothstep(0.09, 0.20, foot);
+      vec3 low = mix(LOWEST, vec3(1.05, 1.0, 0.96), uSnowy);
+      vec3 hazy = strip * (lit > 0.42 ? low.x : lit > -0.10 ? low.y : low.z);
+      col = mix(col, mix(hazy, mix(paint, uHorizon, 0.24 - 0.07 * n), near), 1.0 - uVeiled);
     }
   }
   return col;
@@ -103,7 +117,8 @@ vec3 curtain(float az, float el, float base, float seed, float height, float pac
   float rays = 0.14 + 0.56 * noise(vec2(along - t * 1.1, t * 0.22)) + 0.38 * noise(vec2(along * 2.3 + t * 1.7, seed));
   rays = rays * rays * 1.9;
   float tall = height * (0.45 + 1.0 * rays * noise(vec2(az * 2.6 - t * 0.35, seed + t * 0.13)) + 0.35 * rays);
-  float body = smoothstep(-0.012, 0.022, d) * exp(-max(d, 0.0) / tall);
+  // It thins out downwards. With a clean lower edge the dark below it looked like a hill
+  float body = smoothstep(-0.085, 0.035, d) * exp(-max(d, 0.0) / tall);
   float wave = 0.45 + 0.9 * smoothstep(0.25, 0.8, noise(vec2(az * 1.9 - t * 0.5, seed * 3.0 + t * 0.09)));
   return vec3(0.16, 0.95, 0.60) * body * rays * wave;
 }
@@ -112,13 +127,27 @@ vec3 curtain(float az, float el, float base, float seed, float height, float pac
 vec3 faraway(vec3 col, vec4 land) {
   float lit = smoothstep(0.44, 0.56, mix(1.0 - land.r, land.r, uFromLeft));
   // Flat light under cloud
-  lit = mix(lit, 0.5, uGrey * 0.7);
+  lit = mix(lit, 0.5, uGrey * mix(0.7, 0.95, uDusk));
   vec3 rock = mix(uTop * 0.34, mix(uTop, uHorizon, 0.45) * 0.62, lit);
   vec3 white = mix(mix(uTop, uHorizon, 0.55) * 0.74, mix(uHorizon, vec3(1.0), 0.35) * 1.02, lit);
+  // Without sun on them they are a good step darker than the sky, snow and all, or a peak could be a cloud
+  float dull = smoothstep(0.08, 0.45, uCover) * (1.0 - uSnowy);
+  white = mix(white, mix(uTop, uHorizon, 0.72) * mix(0.60, 0.80, lit), dull);
   float line = mix(0.46, -0.05, uSnowy);
   rock = mix(rock, white, step(line, land.b) * (uSnowy > 0.5 ? 1.0 : step(0.01, land.b)));
-  float haze = clamp(land.g + uMurk, 0.0, 1.0);
-  return mix(rock, mix(uHorizon, col, 0.5), haze);
+  float haze = clamp(land.g * (1.0 - 0.30 * dull) + uMurk, 0.0, 1.0);
+  vec3 day = mix(rock * mix(1.0, 0.92, dull), mix(uHorizon, col, 0.5) * mix(1.0, 0.76, dull), haze);
+  if (uSnowy > 0.5) day = mix(day, uHorizon * 1.12, 0.45 * (1.0 - uMurk));
+  float night = smoothstep(0.45, 0.95, uDusk);
+  if (night < 0.01) return day;
+  // At night they stand dark against the glow behind them, each range a shade darker than the one after it. The moon
+  // only picks out the snow, and never makes it brighter than the sky
+  float back = clamp(land.g * 1.5 + uMurk * 0.6, 0.0, 1.0);
+  vec3 body = uHorizon * mix(0.13, 0.42, back) * mix(0.86, 1.08, lit);
+  vec3 snow = uHorizon * mix(mix(0.42, 0.74, lit), 0.40, dull) + uHorizon * 0.85 * uSnowy;
+  body *= 1.0 - 0.18 * dull;
+  vec3 dark = mix(body, snow, step(line, land.b) * (uSnowy > 0.5 ? 1.0 : step(0.01, land.b)));
+  return mix(day, mix(dark, col, uMurk * 0.8), night);
 }
 
 void main() {
@@ -127,6 +156,8 @@ void main() {
   bool land = there.a > 0.5;
   float h = max(d.y, 0.0);
   vec3 col = mix(uHorizon, uTop, 1.0 - exp(-h * 4.6));
+  // The last light along the horizon at night, for the mountains to stand against
+  col = mix(col, uHorizon, 0.72 * uDusk * uDusk * exp(-h * 7.0));
   float s = max(dot(d, normalize(uSunDir)), 0.0);
   // At dusk the glow stays down on the horizon, so the sky behind the headline is dark enough to read on
   float low = mix(1.0, exp(-max(d.y - 0.07, 0.0) * 9.0), clamp(uDusk * 3.0, 0.0, 1.0));
@@ -138,7 +169,7 @@ void main() {
     float side = az - uFacing;
     // Wide windows: dim on the left, under the headline. Tall ones have text right across, so it is
     // spread over the whole sky and held back a little instead
-    float room = mix(0.10 + 0.55 * smoothstep(-0.05, 0.5, side), 0.20 + 0.14 * smoothstep(-0.2, 0.3, side), uTall);
+    float room = mix(0.10 + 0.55 * smoothstep(-0.05, 0.5, side), 0.11 + 0.09 * smoothstep(-0.2, 0.3, side), uTall);
     vec3 glow = a * 4.4 * room;
     // Bright spots level off instead of merging into one flat patch, so the rays always read
     col += glow / (1.0 + glow.g * 1.15) * uAurora * 1.25;
@@ -174,9 +205,10 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-export function createSky(scene: THREE.Scene, far: THREE.CubeTexture) {
+export function createSky(scene: THREE.Scene, far: THREE.CubeTexture, shapes: THREE.Texture) {
   const uniforms = {
     uFar: { value: far },
+    uShapes: { value: shapes },
     uSnowy: { value: 0 },
     uMurk: { value: 0 },
     uFromLeft: { value: 0 },

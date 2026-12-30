@@ -11,6 +11,9 @@ export type TimeOfDay = (typeof TIMES)[number];
 
 /** Where the visitor is, once they have shared it for the weather. Until then their time zone gives an idea. */
 let place: [number, number] | null = null;
+/** Minutes its clocks are ahead of UTC, when it is not where the visitor is. */
+let elsewhere: number | null = null;
+const clockAhead = (now: number) => elsewhere ?? -new Date(now).getTimezoneOffset();
 let light: Daylight | null = null;
 let lightFor = "";
 let looked = 0;
@@ -20,7 +23,7 @@ export function daylightNow(): Daylight {
   const now = Date.now();
   if (light && now - looked < 10_000 && now >= looked) return light;
   looked = now;
-  const ahead = -new Date(now).getTimezoneOffset();
+  const ahead = clockAhead(now);
   const [north, east] = place ?? placeOfZone(ZONES, Intl.DateTimeFormat().resolvedOptions().timeZone ?? "", ahead);
   const key = `${Math.floor((now + ahead * 60_000) / 86_400_000)} ${ahead} ${north} ${east}`;
   if (!light || key !== lightFor) {
@@ -30,9 +33,26 @@ export function daylightNow(): Daylight {
   return light;
 }
 
-/** Called with the location that was shared for the weather. It is not kept anywhere else. */
-export function setPlace(north: number, east: number) {
+/**
+ * Where snow can be counted on from December to March: the far north, but for Iceland and the Faroes, which the sea keeps
+ * green; from the Baltics eastwards; and the middle of Canada with the plains below it.
+ */
+function snowyThere(north: number, east: number, month: number) {
+  const far = north >= 58.5 && !(east < -5 && east > -30);
+  return (far || (north >= 53 && east > 22) || (north >= 45 && east > -115 && east < -80)) && (month > 10 || month < 3);
+}
+
+/** Whether snow is likely to lie where the visitor is. Only a guess, until we know their weather. */
+export function wintry(): boolean {
+  const now = new Date();
+  const [north, east] = place ?? placeOfZone(ZONES, Intl.DateTimeFormat().resolvedOptions().timeZone ?? "", -now.getTimezoneOffset());
+  return snowyThere(north, east, now.getMonth());
+}
+
+/** Called with the location that was shared for the weather, or with another place and how far its clocks are ahead. It is not kept anywhere else. */
+export function setPlace(north: number, east: number, ahead: number | null = null) {
   place = [north, east];
+  elsewhere = ahead;
   looked = 0;
   window.dispatchEvent(new Event(HOUR_PICKED));
 }
@@ -62,8 +82,8 @@ export function hourNow(): number {
   if (picked !== null) return picked;
   if (asked === undefined) asked = hourAsked();
   if (asked !== null) return asked;
-  const now = new Date();
-  return now.getHours() + now.getMinutes() / 60;
+  const there = new Date(Date.now() + clockAhead(Date.now()) * 60_000);
+  return there.getUTCHours() + there.getUTCMinutes() / 60;
 }
 
 /** Sent on the window when the dial changes the hour, or when we learn where the visitor is. */
@@ -92,9 +112,10 @@ export const timeOfDay = (day: number): TimeOfDay => TIMES[(Math.round(day - 0.1
 
 /**
  * Runs in the page's head, before anything is drawn, so the loading screen opens at the right time of
- * day. It does the same as `showTime(dayNow())`, which takes over once the page is running.
+ * day, and with snow on the ground if there is any. It does the same as `showTime(dayNow())` and weather.ts, which take over
+ * once the page is running.
  */
-export const TIME_SCRIPT = `(function(){try{var n=${JSON.stringify(TIMES)},d=new Date(),a=-d.getTimezoneOffset(),h=d.getHours()+d.getMinutes()/60,q=new URLSearchParams(location.search).get("time"),t=n.indexOf(q)>=0?q:"";if(q&&!t){var p=q.split(":").map(Number);if(p[0]>=0&&p[0]<24)h=p[0]+(p[1]>0&&p[1]<60?p[1]/60:0)}if(!t){var w=(${placeOfZone.toString()})(${JSON.stringify(ZONES)},Intl.DateTimeFormat().resolvedOptions().timeZone||"",a),l=(${daylight.toString()})(w[0],w[1],+d,a);t=n[(Math.round((${stepAt.toString()})(l,h)-0.12)+5)%5]}document.documentElement.dataset.time=t}catch(e){}})()`;
+export const TIME_SCRIPT = `(function(){try{var n=${JSON.stringify(TIMES)},d=new Date(),a=-d.getTimezoneOffset(),h=d.getHours()+d.getMinutes()/60,s=new URLSearchParams(location.search),q=s.get("time"),g=s.get("ground"),t=n.indexOf(q)>=0?q:"";if(q&&!t){var p=q.split(":").map(Number);if(p[0]>=0&&p[0]<24)h=p[0]+(p[1]>0&&p[1]<60?p[1]/60:0)}var w=(${placeOfZone.toString()})(${JSON.stringify(ZONES)},Intl.DateTimeFormat().resolvedOptions().timeZone||"",a);document.documentElement.dataset.ground=g=="snow"||s.get("weather")=="snow"||(g!="bare"&&(${snowyThere.toString()})(w[0],w[1],d.getMonth()))?"snow":"bare";if(!t){var l=(${daylight.toString()})(w[0],w[1],+d,a);t=n[(Math.round((${stepAt.toString()})(l,h)-0.12)+5)%5]}document.documentElement.dataset.time=t}catch(e){}})()`;
 
 /** Sets the time for everything outside the 3D world: text colour, route bar, loading screen, footer. */
 export function showTime(day: number) {

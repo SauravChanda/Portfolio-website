@@ -1,11 +1,15 @@
 import * as THREE from "three";
 import { lerp, smoothstep } from "@/lib/world/kit";
+import { PLACES } from "@/lib/world/road";
 
-/** The five stops are 16 units apart along x. Everything else is placed relative to them. */
-export const STOP_GAP = 16;
-export const stopX = (i: number) => i * STOP_GAP;
+/** Where a stop is in the world (see road.ts). Everything else is placed relative to it. */
+export const stopX = (i: number) => PLACES[i][0];
+export const stopZ = (i: number) => PLACES[i][1];
 
 type V3 = [number, number, number];
+
+/** The stops by name. */
+export const STOP = { start: 0, jboxai: 1, agents: 2, specc: 3, clinic: 4, robots: 5, mcp: 6 } as const;
 
 export interface Shot {
   cam: V3;
@@ -23,14 +27,14 @@ export interface Stop extends Shot {
 /** Positions are relative to the stop. Every stop is framed differently on purpose. */
 export const STOPS: Stop[] = [
   {
-    // Ground level, looking up at the spider
-    cam: [-2.0, 0.5, 4.5],
-    look: [-0.72, 1.72, 0],
-    fov: 50,
-    mobile: { cam: [-1.6, 0.7, 8.6], look: [0, 2.75, 0], fov: 42 },
+    // The opening shot, from above the yard: open ground in front, and the road ahead behind the spider
+    cam: [-7.4, 3.3, 3.5],
+    look: [0.2, 1.85, -0.98],
+    fov: 43,
+    mobile: { cam: [-7.4, 3.6, 6.4], look: [-0.1, 2.9, -0.4], fov: 46 },
     walker: [0.95, 0.1],
-    walkerMobile: [0.1, 0.6],
-    heading: -0.75,
+    walkerMobile: [0.1, 0.2],
+    heading: -1.0,
   },
   {
     // High three-quarter view across the bench
@@ -43,14 +47,34 @@ export const STOPS: Stop[] = [
     heading: 1.2,
   },
   {
-    // On the quay, looking up as the containers leave
-    cam: [-3.2, 0.75, 6.2],
-    look: [0.35, 3.1, -1.0],
-    fov: 52,
-    mobile: { cam: [-1.8, 0.9, 11.4], look: [0.15, 4.1, -0.8], fov: 54 },
+    // From out on the water, looking at the dock as the containers leave
+    cam: [-3.3, 1.3, 8.8],
+    look: [0.2, 2.85, -1.0],
+    fov: 51,
+    mobile: { cam: [-2.15, 0.95, 11.2], look: [-0.4, 4.1, -0.8], fov: 60 },
     walker: [-3.4, -0.1],
     walkerMobile: [-3.0, 1.7],
     heading: 0.9,
+  },
+  {
+    // Over the railway, from in front
+    cam: [5.4, 3.35, 9.5],
+    look: [-0.08, 2.05, -0.7],
+    fov: 36,
+    mobile: { cam: [9.7, 5.2, 11.2], look: [0.78, 3.4, -0.5], fov: 50 },
+    walker: [-2.8, 0.5],
+    walkerMobile: [-2.4, 0.9],
+    heading: 1.25,
+  },
+  {
+    // Low, with plenty of sky for whoever is dropping in
+    cam: [-3.6, 1.7, 10.4],
+    look: [0.35, 2.75, -0.6],
+    fov: 42,
+    mobile: { cam: [-1.6, 1.9, 12.6], look: [0.15, 3.9, -0.6], fov: 50 },
+    walker: [-3.3, 0.3],
+    walkerMobile: [-2.5, 1.0],
+    heading: 1.15,
   },
   {
     // Bird's eye over the map, with the map clear of the headline
@@ -74,14 +98,18 @@ export const STOPS: Stop[] = [
   },
 ];
 
-/** The shot taken halfway along each walk, relative to the spider itself. */
+/** The shot taken halfway along each walk, relative to the spider and to the way the road runs there. */
 export const TRACKING: Shot[] = [
-  // Low and ahead, spider striding toward the lens
-  { cam: [4.6, 0.55, 4.3], look: [0.2, 1.25, 0], fov: 46 },
+  // Low and alongside, spider striding down the road
+  { cam: [-0.4, 0.8, 6.4], look: [0.7, 1.35, 0], fov: 44 },
   // Crane shot from high above
   { cam: [-4.2, 7.4, 7.6], look: [1.2, 0.4, -1.2], fov: 38 },
   // Chasing from behind
   { cam: [-6.0, 2.3, 4.4], look: [2.6, 1.0, -1.4], fov: 48 },
+  // From ahead, looking back along the shore
+  { cam: [4.6, 1.5, 5.4], look: [-0.3, 1.5, -0.3], fov: 44 },
+  // Level with it, a good way off, the lake behind
+  { cam: [-1.0, 2.2, 8.4], look: [1.2, 1.6, -0.6], fov: 40 },
   // Down among the legs
   { cam: [2.6, 0.45, 4.7], look: [0.1, 1.25, 0], fov: 54 },
 ];
@@ -115,10 +143,10 @@ export const DAY = [
     hemi: 0.95, env: 0.34, fog: 0.015, mist: 0.26, stars: 0.35, aurora: 0, lamps: 1.5, glow: 0.8,
   },
   {
-    // Northern lights
-    top: c(0x040b22), horizon: c(0x1a4a6c), ground: c(0x1a2f4c),
-    sun: c(0x9cc4ff), sunPower: 1.05, sunDir: new THREE.Vector3(-4.5, 7, 5),
-    hemi: 0.5, env: 0.16, fog: 0.015, mist: 1.25, stars: 1, aurora: 1, lamps: 2.6, glow: 0,
+    // Northern lights, and a moon: far off it gets lighter, as it does by day
+    top: c(0x061230), horizon: c(0x3f86a0), ground: c(0x1f3a58),
+    sun: c(0x9cc4ff), sunPower: 1.45, sunDir: new THREE.Vector3(-4.5, 7, 5),
+    hemi: 0.62, env: 0.16, fog: 0.012, mist: 0.55, stars: 1, aurora: 1, lamps: 2.6, glow: 0,
   },
 ];
 
@@ -151,8 +179,12 @@ export function sampleLight(f: number, out: Light) {
   });
 }
 
-/** Each stop holds still for part of the scroll, so there is time to read before moving on. */
+/**
+ * How far along the walk is for how far the page has been scrolled. It slows down at each stop, but never holds still for
+ * long: the very first turn of the wheel should already move something.
+ */
 export function holdAtStops(f: number, stops = STOPS.length) {
   const i = Math.min(stops - 2, Math.floor(f));
-  return i + smoothstep(0.2, 0.8, f - i);
+  const t = Math.max(0, Math.min(1, (f - i - 0.02) / 0.96));
+  return i + lerp(t, t * t * (3 - 2 * t), 0.55);
 }

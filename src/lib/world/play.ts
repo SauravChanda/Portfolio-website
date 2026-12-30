@@ -29,14 +29,33 @@ export interface Hands {
 export interface Play {
   /** Rough shapes to click on. They are never drawn. */
   hits: THREE.Object3D[];
+  /** Where the mouse points at it, or null. It answers with a mark there that shows what a click would do. Called every frame. */
+  hint: (at: THREE.Vector3 | null) => void;
   /** Set it off. `at` is the place that was clicked, if there was one. */
   act: (at?: THREE.Vector3) => void;
   /** Seconds since it was last set off. */
   since: number;
   left: Reach;
   right: Reach;
-  /** Where the arrow points until the visitor has tried it. */
+  /** Where the result shows up. The pilot looks there. */
   marker: THREE.Vector3;
+  /** Where a finger would tap the scene. */
+  tap?: THREE.Vector3;
+  handles?: Handles;
+}
+
+/** Things in the scene that can be taken hold of and carried. */
+export interface Handles {
+  count: number;
+  /** Where one of them is in the world, or null while it is not there. */
+  at: (id: number, out: THREE.Vector3) => THREE.Vector3 | null;
+  /** Which one the mouse is on, or -1. Called every frame. */
+  over: (id: number) => void;
+  /** Taken hold of. False if a touch was all it needed. */
+  take: (id: number) => boolean;
+  carry: (ray: THREE.Ray) => void;
+  /** Let go. `moved` is false for a click or a tap. */
+  drop: (moved: boolean) => void;
 }
 
 export const reach = (): Reach => ({ at: new THREE.Vector3(), k: 0, open: 0.1, tool: 0 });

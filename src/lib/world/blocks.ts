@@ -1,7 +1,9 @@
+import { dissolve } from "@/lib/world/dots";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { softEdges } from "@/lib/world/pixel-renderer";
 import { elements, elementsGlsl } from "@/lib/world/elements";
+import { lampsGlsl, lampsLit } from "@/lib/world/lamps";
 import { seeded, smoothstep } from "@/lib/world/kit";
 
 /**
@@ -28,7 +30,10 @@ const COLORS = {
   wood: 0x8a8272,
   woodPale: 0xa29a88,
   bark: 0x6d4d35,
+  board: 0x9e7b4e,
+  boardPale: 0xaa8756,
   redBoards: 0xa83c27,
+  reed: 0xa3a45a,
   roof: 0x3a3e4a,
   concrete: 0xa9a797,
   stone: 0x8b8c86,
@@ -40,21 +45,32 @@ const COLORS = {
   boxCream: 0xddd4ba,
   boxOrange: 0xe2632a,
   lamp: 0xffe7ad,
+  bulb: 0xffe7ad,
   window: 0xffc65c,
   mint: 0x6ee7b7,
   beacon: 0xff5a2a,
 } as const;
 
 export type Style = keyof typeof COLORS;
-type Glow = "lamp" | "window" | "beacon";
-const GLOWS: Partial<Record<Style, Glow>> = { lamp: "lamp", mint: "lamp", window: "window", beacon: "beacon" };
+/** A lamp is small and always on, like an eye or a sign of life. A bulb and a window are there to light something, and are off by day. */
+type Glow = "lamp" | "bulb" | "window" | "beacon";
+const GLOWS: Partial<Record<Style, Glow>> = { lamp: "lamp", mint: "lamp", bulb: "bulb", window: "window", beacon: "beacon" };
 /** Styles that read as armour plate and carry a raised panel. */
 const PLATED = new Set<Style>(["olive", "oliveTop", "steel", "cream", "gold", "teal", "orange"]);
 
 type V3 = [number, number, number];
+const white = new THREE.Color(1, 1, 1);
 
 export class BlockSet {
   readonly base = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.78, metalness: 0.02 });
+  /** The same for boards that are walked on. Fog treats them as ground. */
+  readonly boards = this.base.clone();
+  /** And for a railing that turns to dots where it would be in the way (see dots.ts). */
+  readonly railing = this.base.clone();
+  /** Snow that lies on things (see drifts.ts). */
+  readonly snow = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  /** What is kept clear of snow. */
+  readonly swept = this.base.clone();
   readonly glow: Record<Glow, THREE.MeshStandardMaterial>;
 
   constructor() {
@@ -63,7 +79,8 @@ export class BlockSet {
       Object.assign(s.uniforms, elements);
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSpot;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvSpot = position;");
       s.fragmentShader = s.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying vec3 vSpot;\n${elementsGlsl}`)
+        .replace("#include <common>", `#include <common>\nvarying vec3 vSpot;\n${elementsGlsl}\n${lampsGlsl}`)
+        .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${lampsLit}`)
         .replace(
           "#include <normal_fragment_maps>",
           `#include <normal_fragment_maps>
@@ -71,9 +88,37 @@ float upward = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz
 bool snowed = uSettled > 0.02 && upward > 0.62 && eNoise(vSpot * 3.1) * 0.75 + 0.12 < uSettled;
 if (snowed) diffuseColor.rgb = SNOW;`
         )
-        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\nif (snowed) gl_FragColor.a = 0.56;");
+        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n// A shade apart from snow on the ground, so that the two can be told from each other\nif (snowed) gl_FragColor.a = 0.58;");
     };
     this.base.customProgramCacheKey = () => "blocks-snow";
+    // The seams between boards are painted on. As real gaps they were thinner than a pixel from most places, and fell apart
+    // into dots. Like this a seam is always one pixel wide, and goes away where the boards themselves are only a few
+    this.boards.onBeforeCompile = (s, r) => {
+      this.base.onBeforeCompile(s, r);
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aSeam;\nvarying vec3 vSeam;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvSeam = aSeam;");
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vSeam;").replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+if (vSeam.y > 0.0) {
+  float pixel = fwidth(vSeam.x);
+  float seam = 1.0 - step(max(0.011, pixel * 1.05), min(vSeam.x, vSeam.y - vSeam.x));
+  diffuseColor.rgb *= 1.0 - 0.52 * seam * smoothstep(9.0, 20.0, vSeam.y / pixel);
+}`
+      // Somebody has shovelled a way across. Snow lies along the edges, and a little is left in patches
+      ).replace("bool snowed = uSettled > 0.02", "float shovelled = 1.12 + (eNoise(vSpot * 1.7) - 0.5) * 0.62 + (eNoise(vSpot * 6.0) - 0.5) * 0.16;\nbool snowed = uSettled > 0.02 && (vSeam.y <= 0.0 || abs(vSeam.z) > shovelled || eNoise(vSpot * vec3(2.3, 1.0, 2.3) + 7.0) > 0.80)");
+    };
+    this.boards.customProgramCacheKey = () => "blocks-boards";
+    softEdges(this.boards, "boards");
+    this.railing.onBeforeCompile = this.base.onBeforeCompile;
+    this.railing.customProgramCacheKey = this.base.customProgramCacheKey;
+    softEdges(this.railing, "boards");
+    dissolve(this.railing);
+    this.swept.onBeforeCompile = (s, r) => {
+      this.base.onBeforeCompile(s, r);
+      s.fragmentShader = s.fragmentShader.replace("bool snowed = uSettled > 0.02", "bool snowed = uSettled > 0.02 && eNoise(vSpot * 5.0) > 0.86");
+    };
+    this.swept.customProgramCacheKey = () => "blocks-swept";
+    softEdges(this.snow, "snow");
     const lit = () => {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.6 });
       // Glow in the part's own colour
@@ -86,7 +131,16 @@ if (snowed) diffuseColor.rgb = SNOW;`
       softEdges(m, "lit");
       return m;
     };
-    this.glow = { lamp: lit(), window: lit(), beacon: lit() };
+    this.glow = { lamp: lit(), bulb: lit(), window: lit(), beacon: lit() };
+  }
+
+  /** How far what is off by day is on, 0 to 1. Without light in it a bulb is milky glass, and a window a dark pane. */
+  light(on: number, bright: number) {
+    const { bulb, window } = this.glow;
+    bulb.emissiveIntensity = on * (0.45 + bright * 0.45);
+    window.emissiveIntensity = on * (0.25 + bright * 0.26);
+    bulb.color.setRGB(0.5, 0.6, 0.98).lerp(white, on);
+    window.color.setRGB(0.12, 0.27, 1.6).lerp(white, on);
   }
 
   materialFor(style: Style) {
@@ -96,6 +150,10 @@ if (snowed) diffuseColor.rgb = SNOW;`
 
   dispose() {
     this.base.dispose();
+    this.boards.dispose();
+    this.railing.dispose();
+    this.snow.dispose();
+    this.swept.dispose();
     Object.values(this.glow).forEach((m) => m.dispose());
   }
 }
@@ -167,7 +225,7 @@ export class Build {
   geo(geo: THREE.BufferGeometry, style: Style, pos: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], scale: V3 = [1, 1, 1], tint = 1): this {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     geo.dispose();
-    Object.keys(g.attributes).forEach((n) => n !== "position" && g.deleteAttribute(n));
+    Object.keys(g.attributes).forEach((n) => n !== "position" && n !== "aSeam" && g.deleteAttribute(n));
     g.applyMatrix4(
       new THREE.Matrix4().compose(
         new THREE.Vector3(...pos),

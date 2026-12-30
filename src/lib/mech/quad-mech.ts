@@ -1,3 +1,5 @@
+import { footing, keepToBoards, wayOver } from "@/lib/world/pier";
+import { lightShaft } from "@/lib/world/shaft";
 import * as THREE from "three";
 import { createArms } from "@/lib/mech/arms";
 import { reach, type Hands, type Play } from "@/lib/world/play";
@@ -51,7 +53,8 @@ export interface QuadMechController {
   hands: Hands;
   /** Beam from the front lamp. Off by day. */
   headlight: THREE.SpotLight;
-  setLamp: (glow: number) => void;
+  /** How bright the lamp itself is, and how much of its beam shows in the air. */
+  setLamp: (glow: number, beam: number) => void;
   teleport: (x: number, z: number, heading: number) => void;
   setTarget: (x: number, z: number, clampLocal?: boolean) => void;
   setDemoWalk: (enabled: boolean) => void;
@@ -76,7 +79,7 @@ const RUN_MAX = 10.5;
 /** How far a planted foot may travel under the body before it has to lift. */
 const STROKE = 1.35;
 const BRAKE = 20;
-const LEAP_FROM = 6.5;
+const LEAP_FROM = 8.5;
 const LEAP_MAX = 24;
 const CROUCH = 0.14;
 const GRAVITY = 25;
@@ -89,6 +92,8 @@ interface Leap {
   flying: boolean;
   from: THREE.Vector3;
   to: THREE.Vector3;
+  /** Where to, if that is only a place on the way. */
+  via: readonly [number, number] | null;
 }
 const BODY_RIDE_H = 0.92;
 /** The cage was built around an empty seat. This much higher, and there is room for a head. */
@@ -104,9 +109,11 @@ export interface QuadMechOptions {
   calm?: boolean;
   /** Called when it springs off the ground (0.6) and when it lands (1). */
   onImpact?: (x: number, z: number, strength: number) => void;
+  /** Called when a foot comes down. */
+  onStep?: (x: number, z: number, hard: number) => void;
 }
 
-export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact }: QuadMechOptions = {}): QuadMechController {
+export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact, onStep }: QuadMechOptions = {}): QuadMechController {
   const textures = createMechPixelTextures();
   const bodyGroup = new THREE.Group();
   const legsGroup = new THREE.Group();
@@ -244,6 +251,11 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
   headlight.position.set(0, 0.09, 0.84);
   headlight.target.position.set(0, -0.8, 4.2);
   bodyGroup.add(headlight, headlight.target);
+  // Down to the ground a few steps ahead
+  const shaft = lightShaft(3.7, 0.13, 0.78);
+  shaft.mesh.position.set(0, 0.09, 0.79);
+  shaft.mesh.rotation.x = 0.3;
+  bodyGroup.add(shaft.mesh);
 
   // Rust-brown leather satchel strapped to the left (-X) side of the hull!
   const satchelBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.46, 0.52), [
@@ -278,6 +290,7 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
       c.receiveShadow = true;
     }
   });
+  shaft.mesh.castShadow = false;
   // The edge of the roof's shadow would run right across his face
   pilot.head.traverse((c) => (c.receiveShadow = false));
 
@@ -348,6 +361,8 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
   });
 
   const hands: Hands = { left: new THREE.Vector3(), right: new THREE.Vector3(), body: new THREE.Vector3(), heading: 0 };
+  /** What the pilot is looking at. */
+  const gaze = new THREE.Vector3();
   const reaches = [reach(), reach()] as const;
   const dirs: (THREE.Vector3 | undefined)[] = [undefined, undefined];
 
@@ -497,8 +512,12 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
     pilot,
     hands,
     headlight,
-    setLamp: (glow: number) => {
+    setLamp: (glow: number, beam: number) => {
       headlightMat.emissiveIntensity = glow;
+      // Off, there is only glass
+      const on = Math.min(1, glow * 2);
+      headlightMat.color.setRGB(0.42 + 0.58 * on, 0.5 + 0.5 * on, 0.55 + 0.45 * on);
+      shaft.power(beam);
     },
     teleport: (x: number, z: number, h: number) => {
       position.set(x, 0, z);
@@ -535,12 +554,16 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
         targetPos = new THREE.Vector3(tx, 0, tz);
       }
 
+      let via: [number, number] | null = null;
       let desiredVx = 0;
       let desiredVz = 0;
       if (targetPos) {
-        const dx = targetPos.x - position.x;
-        const dz = targetPos.z - position.z;
-        const dist = Math.hypot(dx, dz);
+        const dist = Math.hypot(targetPos.x - position.x, targetPos.z - position.z);
+        // Round by the bridge, not through the water
+        via = calm ? null : wayOver(position.x, position.z, targetPos.x, targetPos.z);
+        const dx = (via ? via[0] : targetPos.x) - position.x;
+        const dz = (via ? via[1] : targetPos.z) - position.z;
+        const near = Math.max(0.001, Math.hypot(dx, dz));
 
         if (calm && dist > 3) {
           // Reduced motion: be there, rather than race there
@@ -549,13 +572,13 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
           snapFeet();
         } else if (dist > 0.06) {
           // Never faster than the legs can run, and always able to stop in the space left
-          const spd = Math.min(RUN_MAX, Math.sqrt(2 * BRAKE * dist) * 0.9, 0.5 + dist * 5.5);
-          desiredVx = (dx / dist) * spd;
-          desiredVz = (dz / dist) * spd;
-          if (!leap && dist > LEAP_FROM && !calm) {
+          const spd = Math.min(RUN_MAX, Math.sqrt(2 * BRAKE * dist) * 0.8, 0.35 + dist * 4);
+          desiredVx = (dx / near) * spd;
+          desiredVz = (dz / near) * spd;
+          if (!leap && near > LEAP_FROM && !calm) {
             // Straight out of a landing or a run it only needs a short gather
             const quick = running || elapsed - landedAt < 0.25;
-            leap = { t: 0, crouch: quick ? CROUCH * 0.65 : CROUCH, air: 0, flying: false, from: new THREE.Vector3(), to: new THREE.Vector3() };
+            leap = { t: 0, crouch: quick ? CROUCH * 0.65 : CROUCH, air: 0, flying: false, from: new THREE.Vector3(), to: new THREE.Vector3(), via };
           }
         } else if (!demoWalk) {
           targetPos = null;
@@ -568,7 +591,8 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
       if (leap) {
         const l = leap;
         l.t += dt;
-        const goal = targetPos ?? position;
+        if (!l.flying) l.via = via;
+        const goal = l.via ? tmpVec.set(l.via[0], 0, l.via[1]) : (targetPos ?? position);
         if (!l.flying) {
           // Gather: sink onto planted feet and lose most of the run
           const k = Math.min(1, dt * 12);
@@ -587,6 +611,7 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
             l.air = Math.min(0.72, 0.4 + reach * 0.018);
             l.from.copy(position);
             l.to.set(position.x + (gx / d) * reach, 0, position.z + (gz / d) * reach);
+            l.to.z = keepToBoards(l.to.x, l.to.z);
             liftV = -lift / l.air + (GRAVITY * l.air) / 2;
             impact = 0.6;
             for (const leg of legs) {
@@ -604,6 +629,7 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
           const reach = Math.max(len * 0.75, Math.min(LEAP_MAX, ahead));
           const adjust = 1 + (reach / len - 1) * Math.min(1, dt * 5) * (1 - u);
           l.to.set(l.from.x + ux * adjust, 0, l.from.z + uz * adjust);
+          l.to.z = keepToBoards(l.to.x, l.to.z);
           // Quickest off the ground, slower into the landing
           const s = u * (1 + 0.25 * (1 - u));
           const nx = l.from.x + (l.to.x - l.from.x) * s;
@@ -633,13 +659,23 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
         }
       } else {
         // Weight: it takes a moment to get going and to stop
-        const k = Math.min(1, dt * 9);
+        // Quicker to stop than to set off, or it would run past its place and have to come back
+        const k = Math.min(1, dt * (Math.hypot(desiredVx, desiredVz) < Math.hypot(vx, vz) ? 16 : 11));
         vx += (desiredVx - vx) * k;
         vz += (desiredVz - vz) * k;
         position.x += vx * dt;
         position.z += vz * dt;
       }
       const airborne = leap !== null && leap.flying;
+      // It runs wide in a bend, but not over the edge
+      if (!airborne) {
+        const z = keepToBoards(position.x, position.z);
+        if (z !== position.z) {
+          const gone = z - position.z;
+          position.z = z;
+          vz = Math.sign(vz) === Math.sign(gone) ? vz : 0;
+        }
+      }
       if (impact > 0) onImpact?.(position.x, position.z, impact);
 
       const speed = Math.hypot(vx, vz);
@@ -728,30 +764,37 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
       antennaPivot.rotation.x = -Math.min(4, Math.max(-4, fwdSpd)) * 0.05 + Math.sin(beat * 3.1) * 0.05;
       antennaPivot.rotation.z = Math.min(4, Math.max(-4, sideSpd)) * 0.05 + Math.cos(beat * 2.6) * 0.04;
 
-      // The pilot looks at whoever is watching, as far as a neck will turn, and ahead when there is steering to do
+      // The pilot keeps his eyes on his work: on what the claws are doing, now and then on what comes of it, and on the
+      // way ahead while there is steering to do. He only looks at the visitor to greet them, or when they come close
       const effortNow = leap ? 1 : Math.min(1, speed / 5);
-      let glance = 0;
-      let tip = 0;
-      if (viewer) {
-        tmpVec.copy(viewer).sub(bodyGroup.position);
-        glance = Math.atan2(tmpVec.x, tmpVec.z) - heading;
-        glance -= Math.round(glance / (Math.PI * 2)) * Math.PI * 2;
-        tip = Math.atan2(tmpVec.y - 0.9, Math.hypot(tmpVec.x, tmpVec.z));
-        // Behind him there is nothing to see
-        if (Math.abs(glance) > 2.3) glance = tip = 0;
+      bodyGroup.updateMatrixWorld();
+      const meets = waving || (job?.aside ?? 0) > 0.05;
+      if (meets && viewer) gaze.copy(viewer);
+      else if (effortNow > 0.15 || !job || job.there < 0.5) gaze.set(0, 0.55, 6).applyMatrix4(bodyGroup.matrixWorld);
+      else {
+        const { left, right, marker, since } = job.play;
+        // The busier claw, or between the two while they hold something together
+        if (left.k > 0.3 || right.k > 0.3) gaze.copy((left.k > right.k ? left : right).at);
+        else gaze.addVectors(arms.grips[0], arms.grips[1]).multiplyScalar(0.5).applyMatrix4(bodyGroup.matrixWorld);
+        // At the start all he has is the laptop
+        const result = job.stop > 0 && ((since > 1.1 && since < 4.5) || (since > 6 && elapsed % 8.5 > 6.2));
+        if (result) gaze.set(marker.x, marker.y * 0.55, marker.z);
       }
-      const watch = 1 - effortNow * 0.85;
+      bodyGroup.worldToLocal(gaze);
+      let glance = Math.atan2(gaze.x, gaze.z + 0.09);
+      let tip = Math.atan2(gaze.y - 0.86, Math.hypot(gaze.x, gaze.z + 0.09));
+      // Behind him there is nothing to see
+      if (Math.abs(glance) > 2.3) glance = tip = 0;
       pilot.update({
         dt,
         elapsed,
-        yaw: Math.max(-1.15, Math.min(1.15, glance)) * watch,
-        pitch: Math.max(-0.3, Math.min(0.45, tip)) * watch,
+        yaw: Math.max(-1.15, Math.min(1.15, glance)),
+        pitch: Math.max(-0.42, Math.min(0.45, tip)),
         effort: effortNow,
         waving,
         pull: arms.pull,
       });
       // The places the claws go to, seen from the hull
-      bodyGroup.updateMatrixWorld();
       tmpQuat.copy(tmpBodyQuat).invert();
       [job?.play.left, job?.play.right].forEach((r, i) => {
         const to = reaches[i];
@@ -800,7 +843,7 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
           tmpIdeal.set(position.x + restX * 0.82 - sinH * 0.35, bodyY - 0.74, position.z + restZ * 0.82 - cosH * 0.35);
           tmpFoot.lerpVectors(leg.stepStartWorld, tmpIdeal, smoothstep(0.04, 0.34, u));
           const lx = leap.to.x + restX * 1.06 + sinH * 0.42;
-          const lz = leap.to.z + restZ * 1.06 + cosH * 0.42;
+          const lz = footing(lx, leap.to.z + restZ * 1.06 + cosH * 0.42, leap.to.x);
           tmpIdeal.set(lx, groundHeight(lx, lz), lz);
           foot.lerpVectors(tmpFoot, tmpIdeal, smoothstep(0.6, 0.97, u));
           tmpVec.subVectors(foot, tmpHip);
@@ -813,7 +856,7 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
 
         const left = leg.isStepping ? (1 - leg.stepProgress) * stepDuration : stepDuration;
         const rx = position.x + restX + vx * (left + plant);
-        const rz = position.z + restZ + vz * (left + plant);
+        const rz = footing(rx, position.z + restZ + vz * (left + plant), position.x);
         tmpIdeal.set(rx, groundHeight(rx, rz), rz);
 
         if (leg.isStepping) {
@@ -823,6 +866,7 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
             leg.stepProgress = 0;
             leg.isStepping = false;
             foot.copy(leg.stepTargetWorld);
+            onStep?.(foot.x, foot.z, effort);
           } else {
             const t = leg.stepProgress;
             const st = t * t * (3 - 2 * t);
@@ -861,6 +905,7 @@ export function createPixelQuadMech(scene: THREE.Scene, { calm = false, onImpact
       textures.dispose();
       pilot.dispose();
       arms.dispose();
+      shaft.dispose();
       [
         hullFrontMat,
         hullSideMat,

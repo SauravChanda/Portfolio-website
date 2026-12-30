@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cue } from "@/lib/sound/cues";
 import { clockText, dayAt, daylightNow, HOUR_PICKED, hourIsPicked, hourNow, pickHour, timeOfDay, type TimeOfDay } from "@/lib/world/clock";
 import type { Daylight } from "@/lib/world/sun";
 import { css, drawFalling, LAND, pick, SKY, TREE, type RGB, type Tones } from "@/lib/world/miniature";
@@ -108,7 +109,7 @@ function drawDial(ctx: CanvasRenderingContext2D, ring: ImageData, tones: Tones, 
   const day = dayAt(hour);
   const step = timeOfDay(day);
   ctx.putImageData(ring, 0, 0);
-  tones.sample(day, skies, skies.snow > 0.05 ? 1 : 0);
+  tones.sample(day, skies, skies.ground);
   const sky = [0, 1, 2].map((k) => css(pick(tones.air, SKY, k, day)));
   const hill = css(pick(tones.plant, LAND, 0, day));
   const ground = css(pick(tones.land, LAND, 1, day));
@@ -229,6 +230,7 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
 
   const set = useCallback((h: number) => {
     const next = ((Math.round(h / STEP) * STEP) % 24 + 24) % 24;
+    if (Math.floor(next * 2) !== Math.floor(hourNow() * 2)) cue("tick");
     pickHour(next);
     setHour(next);
     setPicked(true);
@@ -270,7 +272,7 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
         aria-valuemax={24}
         aria-valuenow={Math.round(hour * 100) / 100}
         aria-valuetext={`${clockText(hour)}, ${name}`}
-        className="cursor-grab touch-none rounded-full outline-none active:cursor-grabbing"
+        className="can-grab touch-none rounded-full outline-none"
         style={{ width: SIZE * PX, height: SIZE * PX }}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);

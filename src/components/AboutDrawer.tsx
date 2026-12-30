@@ -75,7 +75,7 @@ export function AboutDrawer({ open, live, onClose, onOpenAgents, onInspectStudy 
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src="/stills/pilot.webp"
-            alt="Saurav in the cab of the spider mech, waving"
+            alt="Saurav in his cab, waving"
             width={1280}
             height={560}
             className="block aspect-[16/7] w-full border-b-4 border-verdigris object-cover"

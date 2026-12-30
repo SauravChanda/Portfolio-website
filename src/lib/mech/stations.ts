@@ -1,9 +1,13 @@
+import { dots } from "@/lib/world/dots";
+import { cue } from "@/lib/sound/cues";
 import * as THREE from "three";
 import { BlockSet, Build, type Style } from "@/lib/world/blocks";
-import { stopX, type Light } from "@/lib/world/journey";
+import { drift } from "@/lib/world/drifts";
+import { STOP, stopX, stopZ, type Light } from "@/lib/world/journey";
 import {
   clamp01,
   drawText,
+  ease,
   lerp,
   onSteps,
   popIn,
@@ -13,10 +17,15 @@ import {
   smoothstep,
 } from "@/lib/world/kit";
 import { buildPods, buildYard } from "@/lib/mech/agents";
+import { buildClinic } from "@/lib/mech/clinic";
+import { buildSpecc } from "@/lib/mech/specc";
+import { cornerFrame, wordSheet } from "@/lib/world/marks";
 import { hitBox, reach, selfStarter, type Hands, type Play } from "@/lib/world/play";
-import { softEdges } from "@/lib/world/pixel-renderer";
+import { BUILT, softEdges } from "@/lib/world/pixel-renderer";
 import { paintTexture } from "@/lib/mech/pixel-textures";
-import { buildCabin, cloudParts, groundHeight, WATER_Y } from "@/lib/world/terrain";
+import { DECK_Y, LANDING, PIER, pierHalf, pierLine, pierTop } from "@/lib/world/pier";
+import { slant } from "@/lib/world/road";
+import { buildCabin, cabinSnow, cloudParts, groundHeight, WATER_Y } from "@/lib/world/terrain";
 
 /** The four project scenes, built from the low-poly kit in the spider's own colours. */
 
@@ -26,13 +35,13 @@ export interface Stations {
   plays: Play[];
   /** Phones are framed upright, with other places in view. */
   setUpright: (v: boolean) => void;
-  /** `f` is the journey position: 0 at the first stop, 4 at the last. */
+  /** `f` is the journey position: 0 at the first stop, 1 at the next. */
   update: (elapsed: number, f: number, light: Light, dt: number, hands: Hands) => void;
   dispose: () => void;
 }
 
 type V3 = [number, number, number];
-type Station = { root: THREE.Object3D; play: Play; update: (elapsed: number, f: number, light: Light, dt: number, hands: Hands) => void; dispose: () => void };
+export type Station = { root: THREE.Object3D; play: Play; update: (elapsed: number, f: number, light: Light, dt: number, hands: Hands) => void; dispose: () => void };
 
 const INK = "#16262d";
 
@@ -61,12 +70,18 @@ const BRIEFS = [
 
 function buildFlowTable(scene: THREE.Scene, set: BlockSet, calm: boolean): Station {
   const root = new THREE.Group();
-  root.position.set(stopX(1) + 1.75, 0, -0.35);
+  root.position.set(stopX(1) + 1.75, 0, stopZ(1) - 0.35);
   root.rotation.y = -0.1;
   scene.add(root);
 
   const base = new Build(set, true);
-  base.box([4.9, 0.22, 2.2], "olive", [0, 0.62, 0]);
+  // Its top is in use, so it is swept, with what was swept off heaped along the back
+  const top = new Build(set, true).box([4.9, 0.22, 2.2], "olive", [0, 0.62, 0]).build();
+  top.children.forEach((m) => ((m as THREE.Mesh).material = set.swept));
+  root.add(top);
+  const heap = drift(set, 4.7, 0.42, 0.17, 2);
+  heap.position.set(0, 0.73, -0.86);
+  root.add(heap);
   base.box([5.02, 0.08, 2.32], "steel", [0, 0.49, 0]);
   ([-1, 1] as const).forEach((sx) => ([-1, 1] as const).forEach((sz) => mechLeg(base, sx * 2.2, sz * 0.86, 0.5)));
   base.box([0.5, 0.36, 0.2], "leather", [-1.2, 0.36, 1.16]);
@@ -374,11 +389,23 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet, calm: boolean): Stati
   );
   root.add(crank);
 
+  // The next brief, over the board: it hangs there while the bench is pointed at, and a click lets it down
+  const sheet = wordSheet(0.76, 0.31, 0.245, "sign");
+  trash.push(sheet);
+  root.add(sheet.mesh);
+  let pointed = false;
+  let offered = 0;
+  let falling = false;
+
   const starter = selfStarter(11, 1.6);
   const play: Play = {
-    hits: [hitBox(root, [5.2, 2.9, 2.4], [0, 1.4, 0])],
+    hits: [hitBox(root, [5.2, 0.9, 2.4], [0, 0.45, 0]), hitBox(root, [4.8, 1.65, 0.7], [0, 1.7, -0.1])],
+    hint(at) {
+      pointed = at !== null;
+    },
     act() {
       if (play.since < 0.8) return;
+      falling = offered > 0.3 && !calm;
       play.since = calm ? 5 : 0;
       if (calm) turnPage();
       starter.reset();
@@ -386,33 +413,51 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet, calm: boolean): Stati
     since: 99,
     left: reach(),
     right: reach(),
-    marker: new THREE.Vector3(stopX(1) - 0.2, 2.75, -0.3),
+    marker: new THREE.Vector3(stopX(1) - 0.2, 2.75, stopZ(1) - 0.3),
+    tap: new THREE.Vector3(stopX(1) + 3.67, 1.33, stopZ(1) + 0.05),
   };
   const turnPage = () => {
     kind = (kind + 1) % BRIEFS.length;
     write(kind);
+    sheet.write(BRIEFS[(kind + 1) % BRIEFS.length].brief);
   };
+  sheet.write(BRIEFS[1].brief);
   let last = -1;
   let spin = 0;
+  /** How far the building had got the frame before. */
+  let pBefore = 9;
   const at = new THREE.Vector3();
   return {
     root,
     play,
     update(elapsed, f, _light, dt) {
-      root.visible = f > -0.2 && f < 2.1;
+      root.visible = f < 2.1;
       const was = play.since;
       play.since += dt;
       if (!root.visible) return;
-      if (!calm && starter.due(dt, Math.abs(f - 1) < 0.04)) play.act();
+      // It is in sight from the start as well, far down the road, and at work there too
+      const distant = f < 0.6;
+      if (!calm && starter.due(dt, Math.abs(f - 1) < 0.04 || f < 0.3)) play.act();
       const s = play.since;
       // The new brief is slapped onto the board, and only then does anything move
-      if (was < 0.72 && s >= 0.72) turnPage();
-      const scrolled = smoothstep(0.42, 1.12, f) * 1.12;
-      const replay = s < 0.5 ? lerp(1.12, 0.1, smoothstep(0.05, 0.45, s)) : s < 1 ? 0.1 : 0.1 + ((s - 1) / 3.4) * 1.02;
-      const p = Math.min(scrolled, replay);
+      if (was < 0.72 && s >= 0.72) {
+        turnPage();
+        cue("paper", { stop: 1 });
+      }
+      const drop = falling ? smoothstep(0.24, 0.72, s) : 0;
+      if (s >= 0.72 && falling) {
+        falling = false;
+        offered = 0;
+      }
+      offered = falling ? 1 : ease(offered, pointed && s > 1.2, dt, 9);
+      sheet.show(offered * (1 - drop * drop));
+      sheet.mesh.position.set(-1.93, lerp(TOP + 1.52, TOP + 1.0, drop * drop), 0.24);
+      const p = Math.min(1.12, s < 0.5 ? lerp(1.12, 0.1, smoothstep(0.05, 0.45, s)) : s < 1 ? 0.1 : 0.1 + ((s - 1) / 3.4) * 1.02);
       nodes.forEach((n, i) => {
+        // Everything after the brief can be heard as it lands
+        if (i && pBefore < n.at + 0.06 && p >= n.at + 0.06) cue("piece", { stop: 1, nth: i - 1 });
         const size = popIn((p - n.at) / 0.24);
-        n.obj.scale.setScalar(Math.max(0.0001, i === 0 && s < 5 ? Math.min(popIn((scrolled - n.at) / 0.24), s > 0.72 ? 0.9 + 0.1 * popIn((s - 0.72) / 0.3) : 1) : size));
+        n.obj.scale.setScalar(Math.max(0.0001, i === 0 && s < 5 ? (s > 0.72 ? 0.9 + 0.1 * popIn((s - 0.72) / 0.3) : 1) : size));
       });
       pipes.forEach((k, i) => {
         const q = (p - k.at) / 0.16;
@@ -420,13 +465,17 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet, calm: boolean): Stati
         k.bead.visible = q > 1;
         k.along((elapsed * 0.4 + i * 0.23) % 1, k.bead.position);
       });
-      if (elapsed - last > 0.09 || elapsed < last) {
+      if (elapsed - last > (distant ? 0.4 : 0.09) || elapsed < last) {
         last = elapsed;
         drawApp(clamp01((p - 0.66) / 0.42), elapsed);
       }
       // One claw on the crank: fast while it builds, idling after
       const working = s > 0.9 && s < 4.6;
+      if (pBefore < 1.1 && p >= 1.1 && s > 1) cue("done", { stop: 1 });
+      pBefore = p;
+      const teeth = Math.floor(spin / 1.05);
       if (!calm) spin += dt * (working ? 8.5 : 2.2);
+      if (working && Math.floor(spin / 1.05) !== teeth) cue("crank", { stop: 1 });
       crank.rotation.x = spin;
       const near = 1 - smoothstep(0.03, 0.2, Math.abs(f - 1));
       crank.updateWorldMatrix(true, false);
@@ -445,26 +494,221 @@ function buildFlowTable(scene: THREE.Scene, set: BlockSet, calm: boolean): Stati
   };
 }
 
-// ── Agents: sixteen containers on a quay. Clouds carry twelve of them off, and the spider keeps adding more ──
+/** What the containers come on: a flat barge moored along the jetty, its deck a step higher than the boards. */
+const BARGE = { deck: 0.36, from: -2.75, to: 4.15, near: 1.92, far: -2.75 };
+function barge(set: BlockSet) {
+  const { deck, from, to, near, far } = BARGE;
+  const b = new Build(set);
+  const long = to - from;
+  const wide = near - far;
+  const x = (from + to) / 2;
+  const z = (near + far) / 2;
+  // Hull, with a band of orange at the waterline, and a blunt bow
+  b.box([long, 1.0, wide], "teal", [x, deck - 0.54, z]);
+  b.box([long + 0.06, 0.16, wide + 0.06], "orange", [x, -0.36, z]);
+  b.box([0.9, 0.86, wide * 0.72], "teal", [to + 0.42, deck - 0.45, z]);
+  b.box([0.5, 0.74, wide * 0.44], "teal", [to + 1.05, deck - 0.37, z]);
+  b.box([long - 0.3, 0.08, wide - 0.3], "gear", [x, deck - 0.03, z]);
+  // Rail all round
+  b.box([long + 0.1, 0.2, 0.12], "cream", [x, deck + 0.05, near]);
+  b.box([long + 0.1, 0.2, 0.12], "cream", [x, deck + 0.05, far]);
+  b.box([0.12, 0.2, wide], "cream", [from, deck + 0.05, z]);
+  b.box([0.12, 0.2, wide], "cream", [to, deck + 0.05, z]);
+  // Wheelhouse in the stern corner, at the back
+  b.box([1.15, 1.15, 1.1], "cream", [from + 0.75, deck + 0.6, far + 0.75]);
+  b.box([1.35, 0.1, 1.3], "orange", [from + 0.75, deck + 1.22, far + 0.75]);
+  b.box([0.86, 0.44, 0.05], "teal", [from + 0.75, deck + 0.8, far + 1.32]);
+  b.box([0.74, 0.32, 0.06], "window", [from + 0.75, deck + 0.8, far + 1.33]);
+  b.box([0.05, 0.34, 0.07], "teal", [from + 0.75, deck + 0.8, far + 1.335]);
+  // A lamp at its corner, over the deck
+  b.box([0.3, 0.05, 0.05], "iron", [from + 1.45, deck + 1.12, far + 1.24]);
+  b.prism(0.05, 0.13, 0.08, 8, "iron", [from + 1.58, deck + 1.07, far + 1.24]);
+  b.prism(0.09, 0.07, 0.15, 8, "bulb", [from + 1.58, deck + 0.96, far + 1.24]);
+  b.prism(0.13, 0.13, 0.5, 8, "teal", [from + 0.5, deck + 1.5, far + 0.5]);
+  b.prism(0.14, 0.14, 0.12, 8, "orange", [from + 0.5, deck + 1.62, far + 0.5]);
+  // Tyres between the hull and the jetty, bollards, and the ropes that hold it
+  [-1.6, 0.6, 2.8].forEach((u) => b.prism(0.24, 0.24, 0.14, 10, "dark", [u, 0.08, near + 0.12], [Math.PI / 2, 0, 0]));
+  [from + 0.5, to - 0.4].forEach((u, i) => {
+    b.prism(0.09, 0.12, 0.24, 8, "iron", [u, deck + 0.24, near - 0.02]);
+    b.box([0.05, 0.05, 1.0], "rope", [u + (i ? 0.2 : -0.2), 0.42, near + 0.46], [0.42, i ? 0.4 : -0.4, 0]);
+    b.prism(0.08, 0.11, 0.3, 8, "iron", [u + (i ? 0.4 : -0.4), DECK_Y + 0.15, near + 0.92]);
+  });
+  const all = b.build();
+  const roof = drift(set, 1.36, 1.3, 0.16, 4);
+  roof.position.set(from + 0.75, deck + 1.26, far + 0.75);
+  all.add(roof);
+  return all;
+}
+
+/** A solid with a top of four corners, in order round it, and level sides `deep` down. Boards cut like this fit a curve. */
+function slab(top: V3[], deep: number) {
+  const [a, b, c, d] = top;
+  const low = top.map(([x, y, z]): V3 => [x, y - deep, z]);
+  const quad = (p: V3, q: V3, r: V3, s: V3) => [...p, ...q, ...r, ...p, ...r, ...s];
+  const sides = top.flatMap((p, i) => quad(p, low[i], low[(i + 1) % 4], top[(i + 1) % 4]));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute([...quad(a, b, c, d), ...sides, ...quad(low[0], low[3], low[2], low[1])], 3));
+  return g;
+}
+
+/** The same for one board among many: it also knows how far across it a place is, how wide it is, and how far its two ends
+ * are from the middle of the way over (see blocks.ts). */
+function plank(top: V3[], deep: number, wide: number, off: [number, number]) {
+  const g = slab(top, deep);
+  const n = g.attributes.position.count;
+  const seam = new Float32Array(n * 3);
+  // Two triangles make its top: from its left edge to its right one
+  [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]].forEach(([k, e], i) => seam.set([k * wide, wide, off[e]], i * 3));
+  g.setAttribute("aSeam", new THREE.BufferAttribute(seam, 3));
+  return g;
+}
+
+/** The boardwalk (see pier.ts): boards laid one by one on beams, on posts that stand in the water. */
+function boardwalk(set: BlockSet, origin: THREE.Vector3) {
+  const b = new Build(set);
+  /** The railing on the viewer's side, which breaks up into dots at this stop (see dots.ts). */
+  const front = new Build(set);
+  const planks = new Build(set);
+  let into = b;
+  const rand = seeded(31);
+  const board = (): Style => (rand() > 0.6 ? "boardPale" : "board");
+  const place = (x: number, y: number, z: number): V3 => [x - origin.x, y, z - origin.z];
+  /** A place on the pier: `side` metres off its middle line, towards the viewer, and `up` from its boards. */
+  const on = (x: number, side: number, up = 0): V3 => {
+    const a = slant(x);
+    return place(x - Math.sin(a) * side, pierTop(x) + up, pierLine(x) + Math.cos(a) * side);
+  };
+  /** A straight round or square piece from one place to another. */
+  const V = (p: V3) => new THREE.Vector3(...p);
+  const between = (p: V3, q: V3, r: number, sides: number, style: Style) => {
+    const way = V(q).sub(V(p));
+    const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize()));
+    const mid = V(p).add(V(q)).multiplyScalar(0.5);
+    into.prism(r, r, way.length(), sides, style, [mid.x, mid.y, mid.z], [e.x, e.y, e.z]);
+  };
+  /** Up from the bottom of the pond. */
+  const post = ([x, y, z]: V3, tall: number, r = 0.1) => {
+    into.prism(r, r * 1.2, tall + 1.8, 7, "bark", [x, y + tall / 2 - 0.9, z]);
+    into.prism(r * 1.15, r * 1.25, 0.07, 7, "iron", [x, y + tall + 0.03, z]);
+  };
+  const lantern = ([x, y, z]: V3, tall: number) => {
+    post([x, y, z], tall, 0.12);
+    b.box([0.24, 0.05, 0.24], "iron", [x, y + tall + 0.09, z]);
+    b.box([0.17, 0.22, 0.17], "bulb", [x, y + tall + 0.22, z]);
+    b.prism(0.03, 0.2, 0.13, 4, "iron", [x, y + tall + 0.39, z], [0, Math.PI / 4, 0]);
+  };
+
+  // The landing, with beams along its edges and a sill let into the bank
+  const L = LANDING;
+  const rows = Math.round((L.to - L.from) / 0.46);
+  const step = (L.to - L.from) / rows;
+  for (let i = 0; i < rows; i++) {
+    const x0 = L.from + i * step;
+    const x1 = L.from + (i + 1) * step;
+    const near = L.near + (rand() - 0.5) * 0.1;
+    planks.geo(plank([place(x0, DECK_Y, L.far), place(x0, DECK_Y, near), place(x1, DECK_Y, near), place(x1, DECK_Y, L.far)], 0.09, step, [L.far - pierLine(Math.max(x0, PIER.from - 2)), near - pierLine(Math.max(x0, PIER.from - 2))]), board());
+  }
+  [L.near - 0.14, L.far + 0.14].forEach((z) => b.box([L.to - L.from, 0.2, 0.15], "bark", place((L.from + L.to) / 2, DECK_Y - 0.19, z)));
+  [L.near - 0.065, L.far + 0.065].forEach((z) => b.box([L.to - L.from, 0.09, 0.13], "bark", place((L.from + L.to) / 2, DECK_Y + 0.035, z)));
+  b.box([0.2, 0.3, L.near - L.far + 0.1], "bark", place(L.from - 0.09, DECK_Y - 0.14, (L.near + L.far) / 2));
+
+  // The pier, board by board along its middle line. Each is cut to the curve, so there are no gaping joints
+  const marks = [PIER.from];
+  while (marks[marks.length - 1] < PIER.to) {
+    const x = marks[marks.length - 1];
+    marks.push(x + 0.46 * Math.cos(slant(x)));
+  }
+  const spread = (PIER.to - PIER.from) / (marks[marks.length - 1] - PIER.from);
+  const xs = marks.map((x) => PIER.from + (x - PIER.from) * spread);
+  xs.slice(1).forEach((x1, i) => {
+    const x0 = xs[i];
+    const near = (rand() - 0.5) * 0.1;
+    const far = (rand() - 0.5) * 0.1;
+    const h0 = pierHalf(x0);
+    const h1 = pierHalf(x1);
+    planks.geo(plank([on(x0, -h0 + far), on(x0, h0 + near), on(x1, h1 + near), on(x1, -h1 + far)], 0.09, x1 - x0, [-h0, h0]), board());
+    // Beams under both edges, and a kerb on top of them
+    ([-1, 1] as const).forEach((s) => {
+      const strip = (x: number, h: number, a: number, c: number, up: number): [V3, V3] => [on(x, s * h - a, up), on(x, s * h + c, up)];
+      const lay = (a: number, c: number, up: number, deep: number) => {
+        const [p, q] = strip(x0, h0, a, c, up);
+        const [r, t] = strip(x1, h1, a, c, up);
+        b.geo(slab([p, q, t, r], deep), "bark");
+      };
+      lay(s > 0 ? 0.21 : -0.06, s > 0 ? -0.06 : 0.21, -0.09, 0.2);
+      lay(s > 0 ? 0.13 : 0.0, s > 0 ? 0.0 : 0.13, 0.075, 0.075);
+    });
+  });
+
+  // One railing all the way over: posts with a rope slung between them, and a lantern where it starts from the land. Only
+  // the side where the barge lies is open, to load from
+  const RAIL = 0.62;
+  /** `lit` says whether there is a lantern at its two ends. */
+  const rail = (at: (x: number) => V3, from: number, to: number, spans: number, lit: [boolean, boolean]) => {
+    for (let i = 0; i <= spans; i++) {
+      const x = lerp(from, to, i / spans);
+      if ((i === 0 && lit[0]) || (i === spans && lit[1])) lantern(at(x), 1.05);
+      else post(at(x), RAIL + 0.12, 0.085);
+      if (!i) continue;
+      const before = lerp(from, to, (i - 1) / spans);
+      const line = Array.from({ length: 6 }, (_, m) => {
+        const u = m / 5;
+        const [lx, ly, lz] = at(lerp(before, x, u));
+        return [lx, ly + RAIL - 0.2 * 4 * u * (1 - u), lz] as V3;
+      });
+      line.slice(1).forEach((q, m) => between(line[m], q, 0.032, 5, "rope"));
+    }
+  };
+  const EDGE = 0.09;
+  const LAST_POST = PIER.to - 0.2;
+  into = front;
+  rail((x) => (x < PIER.from ? place(x, DECK_Y, L.near + EDGE) : on(x, pierHalf(x) + EDGE)), L.from + 0.12, LAST_POST, 12, [true, true]);
+  into = b;
+  // Cut halfway between two posts, so that each of them is either whole or gone
+  const gap = (LAST_POST - L.from - 0.12) / 12;
+  dots.uCut.value = [1.5, 6.5].map((k) => L.from + 0.12 + k * gap - origin.x) as [number, number];
+  // On the other side it starts at the bow of the barge, and behind the landing it runs up to the stern
+  rail((x) => on(x, -pierHalf(x) - EDGE), PIER.widens, LAST_POST, 5, [false, true]);
+  rail((x) => place(x, DECK_Y, L.far - EDGE), L.from + 0.12, L.to - 0.12, 3, [true, false]);
+  // Further out a log from post to post carries the beams
+  for (let i = 0; i <= 5; i++) {
+    const x = lerp(PIER.widens, LAST_POST, i / 5);
+    const out = pierHalf(x) + 0.21;
+    if (i < 5) between(on(x, -out, -0.36), on(x, out, -0.36), 0.085, 7, "bark");
+  }
+  // A sill on the far shore, sunk into the sand
+  {
+    const x = PIER.to;
+    const h = pierHalf(x);
+    b.geo(slab([on(x - 0.1, -h, 0.01), on(x - 0.1, h, 0.01), on(x + 0.1, h, 0.01), on(x + 0.1, -h, 0.01)], 0.3), "bark");
+  }
+  const all = b.build();
+  all.add(planks.build());
+  all.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.material === set.base) o.material = set.boards;
+  });
+  const railing = front.build();
+  railing.userData.dots = true;
+  railing.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.material === set.base) o.material = set.railing;
+  });
+  all.add(railing);
+  return all;
+}
+
+// ── Agents: sixteen containers on a barge. Clouds carry twelve of them off, and the spider keeps adding more ──
 function buildQuay(scene: THREE.Scene, set: BlockSet, calm: boolean): Station & { pods: THREE.Object3D; setUpright: (v: boolean) => void } {
   const root = new THREE.Group();
-  root.position.set(stopX(2) + 1.6, 0, -0.5);
+  root.position.set(stopX(2) + 1.6, 0, stopZ(2) - 0.5);
   scene.add(root);
 
   const q = new Build(set);
-  q.box([7.6, 0.5, 4.3], "concrete", [0, -0.17, -0.55]);
-  for (let i = 0; i < 6; i++) q.box([1.2, 0.06, 4.1], i % 2 ? "wood" : "woodPale", [-3.15 + i * 1.26, 0.1, -0.55]);
-  q.box([7.64, 0.14, 0.2], "steel", [0, 0.12, -2.62]);
-  for (let i = 0; i < 7; i++) q.prism(0.12, 0.14, 1.4, 7, "bark", [-3.5 + i * 1.16, -0.7, -2.8]);
-  ([-3.3, 3.3] as const).forEach((x) => {
-    q.prism(0.09, 0.13, 0.28, 8, "iron", [x, 0.26, -2.2]);
-    q.prism(0.12, 0.18, 0.1, 8, "gear", [x, 0.43, -2.2]);
-  });
-  // The four that stay are the point of the stop, so only they are orange. Crates and a coil of rope
-  q.box([0.5, 0.42, 0.5], "wood", [-3.2, 0.34, -1.35], [0, 0.2, 0]);
-  q.box([0.38, 0.32, 0.38], "wood", [-3.15, 0.71, -1.35], [0, -0.1, 0]);
-  q.box([0.46, 0.38, 0.4], "wood", [3.25, 0.32, 0.9], [0, 0.3, 0]);
+  // Crates on the landing
+  q.box([0.5, 0.42, 0.5], "wood", [-3.7, 0.34, -1.75], [0, 0.2, 0]);
+  q.box([0.38, 0.32, 0.38], "wood", [-3.65, 0.71, -1.75], [0, -0.1, 0]);
+  q.box([0.46, 0.38, 0.4], "wood", [-4.3, 0.32, -1.5], [0, 0.3, 0]);
   root.add(q.build());
+  root.add(boardwalk(set, root.position), barge(set));
 
   const CW = 0.78;
   const CH = 0.8;
@@ -543,7 +787,7 @@ function buildQuay(scene: THREE.Scene, set: BlockSet, calm: boolean): Station & 
   const ropeGeo = new Build(set).prism(0.014, 0.014, 1, 5, "rope").merge();
 
   const stack = new THREE.Group();
-  stack.position.set(0.35, 0.13, -0.55);
+  stack.position.set(0.85, BARGE.deck, -0.5);
   stack.rotation.y = -0.42;
   root.add(stack);
 
@@ -598,7 +842,7 @@ function buildQuay(scene: THREE.Scene, set: BlockSet, calm: boolean): Station & 
   };
   tell(1);
   const board = new THREE.Group();
-  board.position.set(2.95, 0.1, 1.25);
+  board.position.set(3.35, BARGE.deck, 1.35);
   board.rotation.y = -0.3;
   board.add(
     new Build(set)
@@ -612,7 +856,7 @@ function buildQuay(scene: THREE.Scene, set: BlockSet, calm: boolean): Station & 
   board.add(face);
   root.add(board);
   const pods = buildPods(scene, set, cloudProto[0], tell, calm);
-  pods.play.hits.push(hitBox(root, [6.4, 6, 4.6], [0.4, 3, -0.2]));
+  pods.play.hits.push(hitBox(root, [6.9, 1.0, 4.6], [0.7, 0.2, -0.4]), hitBox(root, [3.9, 4.6, 2.4], [1.0, 2.5, -0.5]), hitBox(board, [1.5, 1.7, 0.3], [0, 0.85, 0]));
 
   // A small ferry crossing behind
   const b = new Build(set);
@@ -642,22 +886,25 @@ function buildQuay(scene: THREE.Scene, set: BlockSet, calm: boolean): Station & 
     play: pods.play,
     setUpright: (v: boolean) => {
       pods.setUpright(v);
-      board.position.set(v ? 0.95 : 2.95, 0.1, v ? 2.0 : 1.25);
+      board.position.set(v ? 1.2 : 3.35, BARGE.deck, v ? 1.6 : 1.35);
     },
     update(elapsed, f, light, dt, hands) {
       pods.update(elapsed, f, dt, hands);
-      root.visible = f > 0.9 && f < 3.1;
-      boat.visible = f > 0.9 && f < 2.72;
+      root.visible = f < 3.1;
+      boat.visible = f < 2.72;
       if (!root.visible) return;
-      boat.position.set(stopX(2) + 9 - ((elapsed * 0.22) % 26), WATER_Y + 0.2 + Math.sin(elapsed * 1.1) * 0.03, -13.5);
+      boat.position.set(stopX(2) + 9 - ((elapsed * 0.22) % 26), WATER_Y + 0.2 + Math.sin(elapsed * 1.1) * 0.03, stopZ(2) - 13.5);
       boat.rotation.set(0, Math.PI, Math.sin(elapsed * 0.9) * 0.015);
       cloudMat.color.setHex(0xffffff).lerp(light.horizon, 0.14);
       // Lifting starts as the quay comes into view and carries on while you read
-      const p = smoothstep(1.72, 2.62, f) * 1.55;
+      // From the start they are seen far off, already in the air. They are back on the ground before anyone gets there
+      const ahead = calm ? 0.68 : 0.68 + Math.sin(onSteps(elapsed) * 0.4) * 0.09;
+      const p = f < 0.9 ? ahead : smoothstep(1.72, 2.62, f) * 1.55;
       const beat = onSteps(elapsed);
       lifts.forEach((l) => {
         const t = Math.max(0, p - l.order * 0.13);
-        const up = Math.pow(t, 1.7) * 7.2;
+        // They leave the picture before the next headline takes that part of the sky
+        const up = Math.pow(t, 1.7) * 7.2 + (t > 0.05 ? smoothstep(2.4, 2.9, f) * 11 : 0);
         const free = clamp01(up / 0.6);
         l.grp.position.set(
           l.home.x + up * 0.1 * (l.home.x > 0 ? 1 : 0.4) + Math.sin(beat * 0.7 + l.seed) * 0.05 * free,
@@ -687,7 +934,7 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
   const PW = 5.3;
   const PD = 3.68;
   const root = new THREE.Group();
-  root.position.set(stopX(3) + 0.95, 0, -0.15);
+  root.position.set(stopX(STOP.robots) + 0.95, 0, stopZ(STOP.robots) - 0.15);
   scene.add(root);
 
   const toX = (x: number) => (x / W - 0.5) * PW;
@@ -705,7 +952,7 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
       const z = sz * (PD / 2 + 0.12);
       b.box([0.36, 0.24, 0.36], "gear", [x, 0.12, z]);
       b.prism(0.03, 0.045, 0.5, 6, "steel", [x, 0.48, z]);
-      b.prism(0.1, 0.07, 0.17, 6, "lamp", [x, 0.79, z]);
+      b.prism(0.1, 0.07, 0.17, 6, "bulb", [x, 0.79, z]);
       b.prism(0.02, 0.14, 0.09, 6, "iron", [x, 0.92, z]);
     })
   );
@@ -775,6 +1022,8 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
     .prism(0.08, 0.11, 0.05, 6, "gear", [0, 0.025, 0])
     .box([0.3, 0.17, 0.04], "orange", [0.15, 0.42, 0])
     .build();
+  // Pins are put up later on, so they have to be told by themselves that they belong to the subject
+  pinProto.traverse((o) => o.layers.enable(BUILT));
   let now = 0;
   let last = -1;
 
@@ -852,17 +1101,30 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
   const stopsAhead: { x: number; y: number; born: number; gone: number; pin: THREE.Group }[] = [];
   const lead = { way: null as P2[] | null, gone: 0, back: false, pause: 0, loop: tugs[0].off };
   const starter = selfStarter(9, 1.5);
+  // Pointed at: a square on the grid, and the way the vehicle would take to it
+  const spot = cornerFrame(0.36, 0.36, 0.11);
+  spot.mesh.rotation.x = -Math.PI / 2;
+  root.add(spot.mesh);
+  const aim = { on: false, shown: 0, cell: -1, way: null as P2[] | null, asked: 0 };
   const suggestions: P2[] = [[140, 165], [262, 112], [70, 140], [118, 80], [215, 172], [30, 108]];
   let suggested = 0;
   const play: Play = {
     hits: [mapHitMesh],
+    hint(at) {
+      aim.on = false;
+      if (!at || stopsAhead.length >= 5) return;
+      const cell = square(...onMap(at));
+      const [x, y] = middle(cell);
+      aim.on = !stopsAhead.some((k) => !k.gone && Math.hypot(k.x - x, k.y - y) < 10);
+      if (cell === aim.cell) return;
+      aim.cell = cell;
+      aim.way = null;
+    },
     act(at) {
       let x: number;
       let y: number;
-      if (at) {
-        x = ((at.x - root.position.x) / PW + 0.5) * W;
-        y = ((at.z - root.position.z) / PD + 0.5) * H;
-      } else [x, y] = suggestions[suggested++ % suggestions.length];
+      if (at) [x, y] = onMap(at);
+      else [x, y] = suggestions[suggested++ % suggestions.length];
       [x, y] = middle(square(x, y));
       starter.reset();
       play.since = 0;
@@ -872,6 +1134,7 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
       pin.position.set(toX(x), TOP, toZ(y));
       root.add(pin);
       stopsAhead.push({ x, y, born: now, gone: 0, pin });
+      cue("pin", { stop: STOP.robots });
       // Turn round if it was on its way home
       if (lead.back) {
         lead.way = null;
@@ -881,8 +1144,10 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
     since: 99,
     left: reach(),
     right: reach(),
-    marker: new THREE.Vector3(root.position.x + 0.1, 1.5, 0.6),
+    marker: new THREE.Vector3(root.position.x + 0.1, 1.5, root.position.z + 0.75),
+    tap: new THREE.Vector3(stopX(STOP.robots) + 2.36, 0.13, stopZ(STOP.robots) + 1.26),
   };
+  const onMap = (at: THREE.Vector3): P2 => [((at.x - root.position.x) / PW + 0.5) * W, ((at.z - root.position.z) / PD + 0.5) * H];
   const pencil = new THREE.Vector3();
   /** Where the newest stop is. */
   const newest = new THREE.Vector3();
@@ -934,7 +1199,10 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
       return;
     }
     const done = stopsAhead.find((k) => !k.gone);
-    if (done) done.gone = now;
+    if (done) {
+      done.gone = now;
+      cue("arrive", { stop: STOP.robots });
+    }
     lead.pause = 0.7;
     if (!stopsAhead.some((k) => !k.gone)) {
       // Home to the nearest point of the loop
@@ -1000,8 +1268,24 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
       c.globalAlpha = 1;
     });
 
-    // The way ahead, from the vehicle to each stop in turn
     const ahead = stopsAhead.filter((k) => !k.gone);
+    // The way it would take to where the mouse is, from its last stop. Looked for again as the vehicle moves on
+    if (aim.on && aim.cell >= 0) {
+      const { obj } = tugs[0];
+      const last = ahead[ahead.length - 1];
+      if (!aim.way || (!last && elapsed - aim.asked > 0.3)) {
+        aim.asked = elapsed;
+        aim.way = findWay(last ? [last.x, last.y] : [(obj.position.x / PW + 0.5) * W, (obj.position.z / PD + 0.5) * H], middle(aim.cell));
+      }
+      c.strokeStyle = "#7f9094";
+      c.lineWidth = 2;
+      c.setLineDash([3, 6]);
+      c.beginPath();
+      aim.way.forEach(([x, y]) => c.lineTo(x, y));
+      c.stroke();
+      c.setLineDash([]);
+    }
+    // The way ahead, from the vehicle to each stop in turn
     if (ahead.length) {
       const { obj } = tugs[0];
       c.strokeStyle = "#ff7a3c";
@@ -1034,8 +1318,9 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
     update(elapsed, f, _light, dt) {
       now = elapsed;
       play.since += dt;
-      root.visible = f > 1.9 && f < 4;
-      if (!root.visible) return;
+      root.visible = f < 5;
+      // Out of sight until then, apart from its outline: drawn once and left alone
+      if (!root.visible || (f < 1.9 && last >= 0)) return;
       // Nothing to suggest while the visitor's own stops are still being made
       if (!calm && starter.due(dt, Math.abs(f - 3) < 0.04 && !stopsAhead.length)) play.act();
       drive(dt);
@@ -1043,9 +1328,15 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
       loop.getPointAt(u, tugs[1].obj.position);
       loop.getTangentAt(u, tan);
       tugs[1].obj.rotation.y = Math.atan2(tan.x, tan.z);
+      aim.shown = ease(aim.shown, aim.on, dt, aim.on ? 10 : 18);
+      spot.show(aim.shown);
+      if (aim.cell >= 0) {
+        const [x, y] = middle(aim.cell);
+        spot.mesh.position.set(toX(x), TOP + 0.02, toZ(y));
+      }
       stopsAhead.forEach((k) => {
         const off = k.gone ? clamp01((elapsed - k.gone - 0.25) / 0.3) : 0;
-        k.pin.scale.setScalar(Math.max(0.001, 1.5 * popIn((elapsed - k.born) / 0.45) * (1 - off)));
+        k.pin.scale.setScalar(Math.max(0.001, 1.25 * popIn((elapsed - k.born) / 0.45) * (1 - off)));
       });
       while (stopsAhead.length && stopsAhead[0].gone && elapsed - stopsAhead[0].gone > 0.6) root.remove(stopsAhead.shift()!.pin);
       if (elapsed - last > 0.11 || elapsed < last) {
@@ -1068,6 +1359,7 @@ function buildMapYard(scene: THREE.Scene, set: BlockSet, calm: boolean): Station
       disposeTree(root);
       disposeTree(pinProto);
       map.tex.dispose();
+      spot.dispose();
       mapMat.dispose();
       shadeMat.dispose();
     },
@@ -1086,7 +1378,7 @@ const ANSWERS = [
 
 function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Station {
   const root = new THREE.Group();
-  root.position.set(stopX(4) + 1.55, 0, -0.35);
+  root.position.set(stopX(STOP.mcp) + 1.55, 0, stopZ(STOP.mcp) - 0.35);
   scene.add(root);
 
   const desk = new THREE.Group();
@@ -1104,6 +1396,9 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
     b.box([0.26, 0.26, 0.26], "gear", [s * 1.18, 0.55, 0.24]);
     b.box([0.26, 0.26, 0.26], "gear", [s * 1.18, 2.28, 0.24]);
   });
+  const hood = drift(set, 2.42, 1.12, 0.2, 7);
+  hood.position.set(0, 2.28, -0.3);
+  desk.add(hood);
   b.box([2.2, 0.12, 0.14], "steel", [0, 2.32, 0.24]);
   b.box([2.0, 1.4, 0.1], "iron", [0, 1.5, 0.27]);
   b.box([1.84, 1.24, 0.06], "dark", [0, 1.5, 0.31]);
@@ -1129,7 +1424,7 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
   b.prism(0.085, 0.085, 0.02, 8, "dark", [1.45, 0.445, 0.9]);
   b.box([0.05, 0.13, 0.05], "orange", [1.585, 0.33, 0.9]);
   b.prism(0.13, 0.15, 0.07, 6, "iron", [-1.5, 0.25, 0.72]);
-  b.prism(0.09, 0.11, 0.24, 6, "lamp", [-1.5, 0.4, 0.72]);
+  b.prism(0.09, 0.11, 0.24, 6, "bulb", [-1.5, 0.4, 0.72]);
   b.prism(0.04, 0.15, 0.1, 6, "iron", [-1.5, 0.57, 0.72]);
   b.geo(new THREE.TorusGeometry(0.09, 0.012, 4, 8, Math.PI), "steel", [-1.5, 0.61, 0.72]);
   desk.add(b.build());
@@ -1147,7 +1442,8 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
   const cb = new Build(set);
   buildCabin(cb, true);
   const cabin = cb.build();
-  cabin.position.set(3.1, groundHeight(stopX(4) + 4.6, -5.6) - 0.05, -5.4);
+  cabin.add(cabinSnow(set));
+  cabin.position.set(3.1, groundHeight(stopX(STOP.mcp) + 4.6, stopZ(STOP.mcp) - 5.6) - 0.05, -5.4);
   cabin.rotation.y = -0.4;
   cabin.scale.setScalar(1.25);
   // Drawn in the background tones, so the terminal in front of it is what stands out
@@ -1169,12 +1465,20 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
   glow.position.set(-0.35, 1.3, 1.4);
   const porch = new THREE.PointLight(0xffa64a, 0, 9, 1.6);
   porch.position.set(2.2, 1.5, -2.6);
-  root.add(lantern, glow, porch);
+  const lamps = [lantern, glow, porch];
+  root.add(...lamps);
 
   // Short and large: the full command is behind the button beside the headline
   const lines = ["claude mcp", "add saurav"];
   const total = lines.reduce((n, l) => n + l.length, 0);
   let asked = -1;
+  /** Letters on the screen so far, each of which can be heard. */
+  let typed = 0;
+  let greeted = false;
+  const type = (n: number) => {
+    if (n > typed) cue("key", { stop: STOP.mcp });
+    typed = n;
+  };
   const draw = (elapsed: number, since: number, s: number) => {
     const c = crt.ctx;
     c.fillStyle = "#1a1720";
@@ -1188,6 +1492,9 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
     };
     if (asked < 0) {
       let left = Math.floor(clamp01(since / 3.2) * total);
+      type(left);
+      if (since > 3.6 && !greeted) cue("done", { stop: STOP.mcp, loud: 0.8 });
+      greeted = since > 3.6;
       drawText(c, "$", 14, 14, 36, "#ff7a3c", "code");
       lines.forEach((l, i) => {
         drawText(c, l.slice(0, Math.max(0, left)), 48, 14 + i * 40, 36, "#f7f1df", "code");
@@ -1200,6 +1507,9 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
       drawText(c, "No signal", 48, 76, 34, "#6b6675", "code");
     } else {
       const [question, ...answer] = ANSWERS[asked];
+      const letters = Math.min(question.length, Math.max(0, Math.floor((s - PLUGGED - 0.15) * 16)));
+      const written = Math.min(answer.join("").length, Math.max(0, Math.floor((s - PLUGGED - 1.3) * 22)));
+      type(letters + written);
       drawText(c, ">", 14, 14, 33, "#ff7a3c", "code");
       drawText(c, question.slice(0, Math.floor((s - PLUGGED - 0.15) * 16)), 40, 14, 33, "#ffc94d", "code");
       let left = Math.floor((s - PLUGGED - 1.3) * 22);
@@ -1240,13 +1550,24 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
   socket.add(lampOn, lampOff);
   root.add(socket);
 
+  // What it will be asked next, in a bubble over the screen. A click sends it down into the machine
+  const bubble = wordSheet(1.3, 0.3, 0.205, "code", 0.08);
+  desk.add(bubble.mesh);
+  let pointed = false;
+  let offered = 0;
+  let sent = false;
+
   /** Seconds from pulling the plug to being connected again. */
   const PLUGGED = 0.85;
   const starter = selfStarter(9, 7.5);
   const play: Play = {
-    hits: [hitBox(desk, [3.8, 2.9, 3], [0, 1.4, 0.2]), hitBox(socket, [1, 1.7, 1], [0, 0.8, 0])],
+    hits: [hitBox(desk, [3.6, 0.8, 1.9], [0, 0.4, 0.5]), hitBox(desk, [2.7, 2.4, 1.2], [0, 1.3, -0.3]), hitBox(socket, [0.7, 1.5, 0.7], [0, 0.75, 0])],
+    hint(at) {
+      pointed = at !== null;
+    },
     act() {
       if (play.since < PLUGGED) return;
+      sent = offered > 0.3 && !calm;
       asked = (asked + 1) % ANSWERS.length;
       play.since = calm ? PLUGGED + 5 : 0;
       starter.reset();
@@ -1254,24 +1575,31 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
     since: 99,
     left: reach(),
     right: reach(),
-    marker: new THREE.Vector3(stopX(4) + 1.45, 2.95, 0.6),
+    marker: new THREE.Vector3(stopX(STOP.mcp) + 1.45, 2.95, stopZ(STOP.mcp) + 0.6),
+    tap: new THREE.Vector3(stopX(STOP.mcp) + 1.75, 1.11, stopZ(STOP.mcp) + 0.04),
   };
   const at = new THREE.Vector3();
   const along = new THREE.Vector3();
 
   let started = -1;
   let last = -1;
+  /** Which question the bubble was last written after. None yet, not even the first. */
+  let written = -2;
   return {
     root,
     play,
     update(elapsed, f, light, dt) {
-      root.visible = f > 2.7;
+      const close = f > 2.7;
+      lamps.forEach((l) => (l.visible = close));
+      const was = play.since;
       play.since += dt;
+      if (was < 0.14 && play.since >= 0.14) cue("unplug", { stop: STOP.mcp });
+      if (was < 0.74 && play.since >= 0.74) cue("plug", { stop: STOP.mcp });
       const night = light.aurora;
       lantern.intensity = night * (5 + Math.sin(elapsed * 9) * 0.25 + Math.sin(elapsed * 23) * 0.15);
       glow.intensity = night * 2.2;
       porch.intensity = night * 14;
-      if (!root.visible) return;
+      if (!close && last >= 0) return;
       if (f > 3.55 && started < 0) started = elapsed;
       if (f < 3.1) {
         started = -1;
@@ -1282,6 +1610,19 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
       const near = smoothstep(3.8, 3.97, f);
       const out = smoothstep(0, 0.28, s) * (1 - smoothstep(0.5, PLUGGED, s));
       const connected = near > 0.9 && (s >= PLUGGED || s > 90);
+      const gone = sent ? smoothstep(0, 0.34, s) : 0;
+      if (sent && gone >= 1) {
+        sent = false;
+        offered = 0;
+      }
+      offered = sent ? 1 : ease(offered, pointed && s > 1.6, dt, 9);
+      // The next question is written while nobody sees it
+      if (offered < 0.05 && !sent && written !== asked) {
+        written = asked;
+        bubble.write(ANSWERS[(asked + 1) % ANSWERS.length][0]);
+      }
+      bubble.show(offered * (1 - gone));
+      bubble.mesh.position.set(0, 2.68 - 0.3 * gone * gone, 0.42);
       lampOn.visible = connected;
       lampOff.visible = !connected;
       socket.updateWorldMatrix(true, false);
@@ -1302,6 +1643,7 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
     dispose() {
       disposeTree(root);
       smokeMat.dispose();
+      bubble.dispose();
       crt.tex.dispose();
       scrMat.dispose();
     },
@@ -1314,7 +1656,11 @@ export function buildStations(scene: THREE.Scene, set: BlockSet, calm: boolean):
   const quay = buildQuay(scene, set, calm);
   const yard = buildMapYard(scene, set, calm);
   const terminal = buildTerminal(scene, set, calm);
-  const all = [table, quay, yard, terminal];
+  const line = buildSpecc(scene, set, calm);
+  const clinic = buildClinic(scene, set, calm);
+  const all = [table, quay, line, clinic, yard, terminal];
+  /** The map and the cabin count from a road that had two stops less. */
+  const AFTER = STOP.robots - 3;
   return {
     roots: [start.root, ...all.map((s) => s.root), quay.pods],
     plays: [start.play, ...all.map((s) => s.play)],
@@ -1324,7 +1670,7 @@ export function buildStations(scene: THREE.Scene, set: BlockSet, calm: boolean):
     },
     update(elapsed, f, light, dt, hands) {
       start.update(elapsed, f, dt, hands);
-      all.forEach((s) => s.update(elapsed, f, light, dt, hands));
+      all.forEach((s) => s.update(elapsed, s === yard || s === terminal ? f - AFTER : f, light, dt, hands));
     },
     dispose() {
       start.dispose();

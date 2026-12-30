@@ -65,6 +65,11 @@ vec3 paintSea() {
     c = mix(c, uFoam, step(0.60 - 0.16 * (rough - 0.6), crest) * step(0.6, rough) * near);
   }
 
+  // The flatter one looks at it the more of the sky is in it, and from above one looks down into the deep
+  float steep = clamp(normalize(cameraPosition - vSea).y, 0.0, 1.0);
+  c = mix(c, mix(c, uShallow, 0.42), smoothstep(0.5, 0.86, pow(1.0 - steep, 4.0)) * (1.0 - rough * 0.6));
+  c = mix(c, mix(c, uDeep, 0.5), smoothstep(0.35, 0.75, steep));
+
   // Foam: a solid lip, and a thinner line washing in and out behind it
   float wash = sin(uTime * 0.7 + seaNoise(p * 0.35) * 6.0) * 0.05;
   float lip = 1.0 - smoothstep(0.10, 0.13, edge + wash);
@@ -109,7 +114,7 @@ vec3 paintSea() {
 }`;
 
 export function createWater(scene: THREE.Scene, level: number, ground: (x: number, z: number) => number, time: { value: number }) {
-  const at = { x: 32, z: -47 };
+  const at = { x: 63, z: -36 };
   const color = () => ({ value: new THREE.Color() });
   const uniforms = {
     uTime: time,
@@ -121,7 +126,7 @@ export function createWater(scene: THREE.Scene, level: number, ground: (x: numbe
     uSunWay: { value: new THREE.Vector3(0, 1, -1) },
   };
 
-  const geo = new THREE.PlaneGeometry(130, 90, 148, 104);
+  const geo = new THREE.PlaneGeometry(198, 120, 330, 200);
   geo.rotateX(-Math.PI / 2);
   // How deep the water is at each corner, so the paint knows where the shore runs
   const p = geo.attributes.position;

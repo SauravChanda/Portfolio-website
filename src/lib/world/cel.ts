@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { farShadows } from "@/lib/world/far-shadows";
 
 /**
  * Cel shading. Light lands in a few flat tones instead of fading smoothly: full light, half light
@@ -31,6 +32,14 @@ float celHard = 1.0;
 float celShadow(float x) { return smoothstep(mix(0.0, 0.38, celHard), mix(1.0, 0.62, celHard), x); }
 // What the sun's shadow map says about this spot: 1 in the open
 float celSun = 1.0;
+// Beyond the edge of the shadow map
+${farShadows}
+float celFar(vec4 coord, vec3 at, vec3 toSun) {
+  vec3 c = abs(coord.xyz / coord.w - 0.5);
+  if (max(c.x, max(c.y, c.z)) < 0.5) return 1.0;
+  // Seen from the camera, turned back into places in the world
+  return farSun(cameraPosition + at * mat3(viewMatrix), toSun * mat3(viewMatrix));
+}
 // Sky light from above, from the side, and from below
 float celSky(float x) { return 0.18 + 0.34 * celStep(0.36, x) + 0.34 * celStep(0.8, x); }
 // Lamps fall off in rings, each half as bright as the last
@@ -56,7 +65,7 @@ const swaps: Swap[] = [
   [
     "lights_fragment_begin",
     /getShadow\( directionalShadowMap\[ i \]([^;]*?)directionalLightShadow\.shadowIntensity([^;]*?)\) : 1\.0;/,
-    `mix( 1.0, ( celHard = directionalLightShadow.shadowIntensity, celSun = celShadow( getShadow( directionalShadowMap[ i ]$1 1.0$2) ) ), mix( ${DIRECT_DULL.toFixed(2)}, 1.0, celHard ) ) : 1.0;`,
+    `mix( 1.0, ( celHard = directionalLightShadow.shadowIntensity, celSun = min( celShadow( getShadow( directionalShadowMap[ i ]$1 1.0$2) ), celFar( vDirectionalShadowCoord[ i ], geometryPosition, directLight.direction ) ) ), mix( ${DIRECT_DULL.toFixed(2)}, 1.0, celHard ) ) : 1.0;`,
   ],
   // Shadows are a tone of their own, instead of only the absence of sun
   [

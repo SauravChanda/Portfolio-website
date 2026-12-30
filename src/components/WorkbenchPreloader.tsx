@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { SPIDER_H, SPIDER_W, SpiderStampIcon } from "@/components/SpiderStampIcon";
 
 interface WorkbenchPreloaderProps {
   ready: boolean;
@@ -19,14 +18,16 @@ const MIN_SHOWN = 1300;
 const FLIGHT = 820;
 
 /**
- * While the 3D world loads, the spider walks through a small flat version of its first scene, at the visitor's own
- * time of day. Then the
- * scene dissolves into the real one, and the sun drops down to the route bar to mark the way.
+ * While the 3D world loads, the bar from the bottom of the page fills up as a progress bar, in front of a small flat
+ * version of the first scene at the visitor's own time of day. Then the scene dissolves into the real one, and the sun
+ * drops down to the route bar to mark the way.
  */
 export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPreloaderProps) {
-  const [stage, setStage] = useState<"walking" | "leaving" | "done">("walking");
+  const [stage, setStage] = useState<"loading" | "leaving" | "done">("loading");
   const across = useRef<HTMLDivElement | null>(null);
   const down = useRef<HTMLDivElement | null>(null);
+  const filled = useRef<HTMLDivElement | null>(null);
+  const picture = useRef<HTMLDivElement | null>(null);
   const sunTargetRef = useRef(sunTarget);
   sunTargetRef.current = sunTarget;
   const onLandedRef = useRef(onLanded);
@@ -41,6 +42,19 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
     const leave = async () => {
       await wait(Math.max(0, MIN_SHOWN - performance.now()));
       if (stop) return;
+      // The bar has only been creeping up to here. Now that everything is there, it runs to the end
+      const [f, p] = [filled.current, picture.current];
+      if (f && p) {
+        const left = new DOMMatrix(getComputedStyle(f).transform).m41;
+        const run = [f, p].map((el, i) => {
+          const an = el.animate([{ transform: `translateX(${i ? -left : left}px)` }, { transform: "none" }], { fill: "forwards", duration: 320, easing: "steps(12)" });
+          animations.push(an);
+          return an.finished.catch(() => undefined);
+        });
+        await Promise.all(run);
+        await wait(140);
+        if (stop) return;
+      }
       setStage("leaving");
       const a = across.current;
       const b = down.current;
@@ -86,19 +100,24 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
             className="pixel-art absolute inset-x-0 bottom-0 bg-[image:var(--art-sky)]"
             style={{ height: 160 * SCALE, backgroundSize: `${8 * SCALE}px auto` }}
           />
-          <Strip art="hills" height={48} top={-44} seconds={90} />
+          <Strip art="hills" height={48} top={-44} />
           <div className="absolute inset-x-0 h-[100vh] bg-(--loader-ground)" style={{ top: 38 * SCALE }} />
-          <Strip art="ground" height={44} top={-4} seconds={11.2} />
-          <div
-            className="pixel-art absolute left-1/2 -translate-x-1/2 bg-[image:var(--art-shadow)]"
-            style={{ width: 86 * SCALE, height: 16 * SCALE, top: 13 * SCALE }}
-          />
-          <div className="absolute left-1/2 -translate-x-1/2" style={{ top: (33 - SPIDER_H) * SCALE, width: SPIDER_W * SCALE }}>
-            <SpiderStampIcon scale={SCALE} walking className="spider-light" />
+          <Strip art="ground" height={44} top={-4} />
+          <div role="status" className="route absolute left-1/2 -translate-x-1/2" style={{ top: 11 * SCALE, paddingBottom: "calc(var(--px) * 2)" }}>
+            <div aria-hidden="true" className="relative h-[calc(var(--px)*18)] overflow-hidden">
+              <div className="pixel-art absolute inset-0 bg-[image:var(--art-ahead)]" />
+              {/* The window slides to the right and the picture in it to the left by as much, so it stays put and only
+                  more of it shows. Moving is something the browser can go on doing while the page is busy */}
+              <div ref={filled} className="loader-filled absolute inset-0 overflow-hidden">
+                <div ref={picture} className="loader-picture absolute inset-0">
+                  <div className="pixel-art absolute inset-0 bg-[image:var(--art-strip-sky)]" />
+                  <div className="pixel-art absolute inset-0 bg-[image:var(--art-strip-land)] [[data-ground=snow]_&]:bg-[image:var(--art-strip-snow)]" />
+                </div>
+              </div>
+            </div>
+            {/* Only for people who have the page read to them */}
+            <span className="sr-only">Loading</span>
           </div>
-          <p role="status" className="absolute inset-x-0 text-center font-title text-xl font-semibold text-(--caption)" style={{ top: 52 * SCALE }}>
-            Calibrating legs…
-          </p>
         </div>
       </div>
 
@@ -115,20 +134,12 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
   );
 }
 
-/** A repeating band of scenery sliding past. The ground keeps pace with the feet. */
-function Strip({ art, height, top, seconds }: { art: "hills" | "ground"; height: number; top: number; seconds: number }) {
-  const width = 256 * SCALE;
+/** A repeating band of scenery. */
+function Strip({ art, height, top }: { art: "hills" | "ground"; height: number; top: number }) {
   return (
     <div
-      className="pixel-art scenery absolute left-0"
-      style={{
-        top: top * SCALE,
-        height: height * SCALE,
-        width: `calc(100% + ${width}px)`,
-        backgroundImage: `var(--art-${art})`,
-        backgroundSize: `${width}px auto`,
-        animationDuration: `${seconds}s`,
-      }}
+      className="pixel-art absolute inset-x-0 bg-repeat-x"
+      style={{ top: top * SCALE, height: height * SCALE, backgroundImage: `var(--art-${art})`, backgroundSize: `${256 * SCALE}px auto`, backgroundPositionX: "50%" }}
     />
   );
 }

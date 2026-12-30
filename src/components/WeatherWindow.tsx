@@ -1,9 +1,11 @@
 "use client";
 
+import { cue } from "@/lib/sound/cues";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { PlaceField } from "@/components/PlaceField";
 import { WeatherIcon } from "@/components/WeatherIcon";
-import { pickWeather, shareLocation, skiesNow, unpickWeather, useWeather, weatherKind, weatherStrength } from "@/lib/weather";
+import { pickWeather, skiesNow, unpickWeather, useWeather, weatherKind, weatherStrength } from "@/lib/weather";
 import { dayNow, timeOfDay } from "@/lib/world/clock";
 import { drawScene, type Tones } from "@/lib/world/miniature";
 import { createTones } from "@/lib/world/palette";
@@ -102,7 +104,7 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sliderRef = useRef<HTMLDivElement | null>(null);
   const [focused, setFocused] = useState(false);
-  const { status, report, picked } = useWeather();
+  const { report, picked } = useWeather();
   const kind = weatherKind();
   const strength = weatherStrength();
   const name = picked || !report ? nameOf(kind, strength) : report.name;
@@ -122,10 +124,10 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
       const goal = skiesNow();
       const x = FROM + strength * (TO - FROM);
       const first = !now.current;
-      const s = (now.current ??= { tones: createTones(), skies: { ...goal }, settled: goal.snow > 0 ? 1 : 0, x });
+      const s = (now.current ??= { tones: createTones(), skies: { ...goal }, settled: goal.ground, x });
       const ease = first || still ? 1 : 0.22;
       SKY_KEYS.forEach((k) => (s.skies[k] += (goal[k] - s.skies[k]) * ease));
-      s.settled += ((goal.snow > 0 ? 1 : 0) - s.settled) * (still ? 1 : 0.1);
+      s.settled += (goal.ground - s.settled) * (still ? 1 : 0.1);
       s.x += (x - s.x) * (still ? 1 : 0.6);
       const time = still ? 0 : performance.now() / 1000;
       const beat = time % 6;
@@ -156,6 +158,7 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
       if (s > 0.04) pickWeather("cloudy", s);
     } else if (kind === "cloudy" && s < 0.02) pickWeather("clear");
     else pickWeather(kind, s);
+    if (Math.floor(s * 12) !== Math.floor(strength * 12)) cue("tick");
   };
   const point = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -189,7 +192,7 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
         aria-valuemax={100}
         aria-valuenow={Math.round(strength * 100)}
         aria-valuetext={name}
-        className="cursor-grab touch-none outline-none active:cursor-grabbing"
+        className="can-grab touch-none outline-none"
         style={{ width: W * PX, height: H * PX }}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -209,8 +212,9 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
           <button
             key={w}
             type="button"
-            onClick={() => pickWeather(w)}
-            title={NAMES[w]}
+            // Pressed again, the clear sky is only what we started with, without the snow that may have fallen since
+            onClick={() => (w === "clear" && kind === "clear" && picked ? unpickWeather() : pickWeather(w))}
+            data-says={NAMES[w]}
             aria-label={NAMES[w]}
             aria-pressed={kind === w}
             className={`flex h-10 w-[33px] items-center justify-center border-b-[3px] hover:-translate-y-[3px] ${kind === w ? "border-gold" : "border-transparent"}`}
@@ -219,44 +223,7 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
           </button>
         ))}
       </div>
-      <div className="mt-2.5 border-t border-[#4a3628] px-1 pt-2.5 text-[13px] leading-snug">
-        {report && (
-          <p>
-            Where you are: {report.name.toLowerCase()}, {report.temperature}
-          </p>
-        )}
-        {status === "failed" && !report && <p>Couldn&apos;t get your weather just now.</p>}
-        {/* Always one line here, so the window doesn't move while the cloud is being dragged */}
-        {!picked && <p className="py-1.5 text-stencil-dim">{report ? "The world shows your weather" : "The usual clear sky"}</p>}
-        {picked && (
-          <button
-            type="button"
-            onClick={() => {
-              unpickWeather();
-              sliderRef.current?.focus({ preventScroll: true });
-            }}
-            className="block py-1.5 font-medium text-gold hover:underline"
-          >
-            {report ? "Back to my weather" : "Back to clear sky"}
-          </button>
-        )}
-        {!report && status !== "blocked" && (
-          <button
-            type="button"
-            disabled={status === "asking"}
-            onClick={() => void shareLocation().then((ok) => ok && unpickWeather())}
-            className="block py-1.5 text-left font-medium hover:text-gold"
-          >
-            {status === "asking" ? "One moment" : "Use the weather where I am"}
-          </button>
-        )}
-        {!report && status === "blocked" && <p className="text-stencil-dim">Allow location in your browser to see your own weather here.</p>}
-        {report && (
-          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="mt-1 inline-block text-[12px] text-stencil-dim hover:text-gold">
-            Weather data by Open-Meteo.com
-          </a>
-        )}
-      </div>
+      <PlaceField />
       <button
         type="button"
         onClick={onClose}

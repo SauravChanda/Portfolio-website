@@ -52,6 +52,22 @@ export const HEADLINES = {
     wide: "min(30vw, 53vh, 600px)",
     phone: "39vh",
   },
+  specc: {
+    lines: [
+      { text: "Two apps, connected", size: 0.1212 },
+      { text: "without code.", size: 0.1612, loud: true },
+    ],
+    wide: "min(36vw, 66vh, 720px)",
+    phone: "47vh",
+  },
+  clinic: {
+    lines: [
+      { text: "Need a doctor?", size: 0.1412 },
+      { text: "Drop in.", size: 0.255, loud: true },
+    ],
+    wide: "min(33vw, 60vh, 660px)",
+    phone: "43vh",
+  },
   map: {
     lines: [
       { text: "Before agents, I built for", size: 0.1212 },

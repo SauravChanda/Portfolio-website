@@ -1,16 +1,24 @@
+import { cue, visitorActed } from "@/lib/sound/cues";
+import { DOTS, dots } from "@/lib/world/dots";
+import { boardsAt, keepToBoards, PIER, pierLine } from "@/lib/world/pier";
 import * as THREE from "three";
-import { BUILT, createPixelRenderer } from "@/lib/world/pixel-renderer";
+import { BUILT, createPixelRenderer, scatterIn } from "@/lib/world/pixel-renderer";
 import { createDust } from "@/lib/mech/dust";
 import { createPixelQuadMech } from "@/lib/mech/quad-mech";
+import { buildHarbour } from "@/lib/mech/harbour";
 import { buildStations } from "@/lib/mech/stations";
-import { holdAtStops, makeLight, sampleLight, STOPS, stopX, TRACKING } from "@/lib/world/journey";
+import { makePrints } from "@/lib/mech/prints";
+import { layDrifts } from "@/lib/world/drifts";
+import { holdAtStops, makeLight, sampleLight, STOP, STOPS, stopX, stopZ, TRACKING } from "@/lib/world/journey";
 import { applyCelLight } from "@/lib/world/cel";
 import { BlockSet, Build } from "@/lib/world/blocks";
 import { lerp, onSteps, smoothstep } from "@/lib/world/kit";
 import { paintBackdrop } from "@/lib/world/backdrop";
+import { paintClouds } from "@/lib/world/clouds";
 import { elements } from "@/lib/world/elements";
 import { createSky, type Strike } from "@/lib/world/sky";
-import { createTerrain, groundHeight } from "@/lib/world/terrain";
+import { bend, planX, slant } from "@/lib/world/road";
+import { createTerrain, groundHeight, yardEnd } from "@/lib/world/terrain";
 import { CLEAR, SKY_KEYS, type Skies } from "@/lib/world/weather";
 
 export interface World {
@@ -19,10 +27,36 @@ export interface World {
   frame: (dt: number, progress: number, day: number, weather: Skies, draw?: boolean) => void;
   resize: (w: number, h: number) => void;
   pointer: (nx: number, ny: number) => void;
+  /** How far along the walk the spider itself has got, in stops. In a hurry that is well behind the page. */
+  along: () => number;
+  /** Whether it stands still at a stop, where the visitor can look around. */
+  steady: () => boolean;
+  /**
+   * Swing round what the scene is about, by so many radians to the side and up. It follows the hand while it is held, and
+   * null lets it glide back to where it was. Only at a stop: it also goes back by itself when the walk begins.
+   */
+  look: (by: { side: number; up: number } | null) => void;
+  /**
+   * Draws everything there is once, out of sight, so that nothing has to be built or loaded in the middle of a
+   * scroll. To be awaited before the first frame, behind the loading screen.
+   */
+  prepare: () => Promise<void>;
   /** Sets off what the scene is about, at the place that was clicked. */
   click: (nx: number, ny: number) => void;
-  /** Whether a click there would do something. */
-  over: (nx: number, ny: number) => boolean;
+  /** Takes hold of something in the scene at that place, if there is anything. From then on `carry` moves it, until `drop`. */
+  grab: (nx: number, ny: number, finger: boolean) => boolean;
+  carry: (nx: number, ny: number) => void;
+  drop: (moved: boolean) => void;
+  /** Whether the mouse is on something that can be taken hold of. */
+  loose: () => boolean;
+  /** Where the mouse is over the picture, or null. The scene marks what a click there would do. */
+  point: (at: readonly [number, number] | null) => void;
+  /** There is a finger and no mouse: the mark shows where to tap, until the visitor has done so. */
+  touch: (on: boolean) => void;
+  /** Whether the mouse is on something that can be clicked. */
+  pointed: () => boolean;
+  /** Where to tap the scene, from -1 to 1 each way, until the visitor has done so. */
+  tap: () => { x: number; y: number } | null;
   /** The same as a click, for the button in the caption. */
   play: () => void;
   /** Where the pilot is in the window, from -1 to 1 each way, and how big the cab is as a share of its height. */
@@ -49,8 +83,17 @@ export interface Room {
 const LAST = STOPS.length - 1;
 /** The close view of the pilot: seconds there and back, lens, and how much of the cab has to fit, in metres. */
 const CLOSE = { there: 1.7, back: 1.25, fov: 27, wide: 1.22, high: 1.04 };
+/** For each walk: how far it steps out in front, by when, and from when it comes back in. */
+const PASSING = [[0.7, 0.4, 0.6], [2.1, 0.16, 0.45], [2.65, 0.15, 0.7], [2.8, 0.11, 0.6], [2.2, 0.16, 0.6], [2.9, 0.11, 0.45]] as const;
 /** Angles to look at him from, off straight ahead. The first that nothing stands in front of is used. */
 const ANGLES = [0.34, 0.2, 0.52, 0.08, 0.72];
+
+/** Looking around: how far it goes to either side, and how high and low the camera gets, in radians. */
+const PEEK = { side: 1.55, low: 0.035, high: 1.12 };
+/** On the jetty it stops short of the posts of the railing, which would fill the picture. */
+const PEEK_SIDE = { left: STOPS.map((_, i) => (i === STOP.agents ? 1.12 : PEEK.side)), right: STOPS.map((_, i) => (i === STOP.agents ? 0.86 : PEEK.side)) };
+/** The sky is joined up straight behind the usual view, so the picture never quite reaches there. */
+const SEAM = 2.85;
 
 /** Throws if WebGL is unavailable. */
 export function createWorld(w: number, h: number, reducedMotion: boolean): World {
@@ -115,22 +158,31 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
 
   const blocks = new BlockSet();
   const far = paintBackdrop(renderer, small ? 768 : 1024);
-  const sky = createSky(scene, far.texture);
+  const shapes = paintClouds(renderer, small ? 320 : 448);
+  const sky = createSky(scene, far.texture, shapes.texture);
   const terrain = createTerrain(scene, blocks, small ? "low" : "high");
   const dust = createDust(scene);
-  const walker = createPixelQuadMech(scene, { calm: reducedMotion, onImpact: dust.burst });
+  const prints = makePrints(scene);
+  const walker = createPixelQuadMech(scene, { calm: reducedMotion, onImpact(x, z, hard) {
+      dust.burst(x, z, hard);
+      cue(hard < 1 ? "spring" : "land");
+    },
+    onStep: (x, z, hard) => (prints.press(x, z), cue("step", { loud: 0.85 - 0.35 * hard, on: settled > 0.4 ? "snow" : boardsAt(x, z) !== null ? "boards" : wet > 0.4 ? "wet" : "sand" })),
+  });
   const stations = buildStations(scene, blocks, reducedMotion);
   stations.setUpright(mobile);
+  const harbour = buildHarbour(scene, blocks, reducedMotion);
 
   // ── Output ────────────────────────────────────────────────────────────────
   // The spider and what each stop is about are the subject: strong colour and edge lines.
   // Huts and the cabin stay with the background.
   const mark = (o: THREE.Object3D) => {
     if (o.userData.background) return;
+    if (o.userData.dots) return void o.traverse((c) => c.layers.enable(DOTS));
     o.layers.enable(BUILT);
     o.children.forEach(mark);
   };
-  [walker.root, ...stations.roots].forEach(mark);
+  [walker.root, harbour.root, ...stations.roots].forEach(mark);
   const output = createPixelRenderer(renderer, scene, camera);
   output.setSize(w, h);
 
@@ -148,6 +200,8 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
   let elapsed = 0;
   let smooth = -1;
   let day = -1;
+  /** How far the lamps are on, 0 to 1. */
+  let lampsOn = 0;
   const skies: Skies = { ...CLEAR };
   let settled = 0;
   let wet = 0;
@@ -159,7 +213,14 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
   let greeting = false;
   /** The stop it is standing at, or -1 on the way. */
   let now = -1;
-  let pointed = 0;
+  let inviting = false;
+  const mouseAt = new THREE.Vector2();
+  let pointing: THREE.Vector2 | null = null;
+  let pointed = false;
+  let touch = false;
+  /** Where the visitor's hand wants the camera, how far it has got, and how fast it is going. */
+  let hand: { side: number; up: number } | null = null;
+  const peek = { side: 0, up: 0, vSide: 0, vUp: 0 };
   // Close view of the pilot
   let room: Room | null = null;
   let shown: Room = { x: 0, y: 0, w: 1, h: 1 };
@@ -203,18 +264,30 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
     swing = turnOf(walker.heading + side - (walker.heading + from));
   };
   const seat = new THREE.Vector3();
-  /** Which stops the visitor has tried. An arrow points out the others. */
-  const tried = STOPS.map(() => false);
 
-  // Ground marker for a click
-  const ringGeo = new THREE.RingGeometry(0.24, 0.31, 6);
-  ringGeo.rotateX(-Math.PI / 2);
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
-  const ring = new THREE.Mesh(ringGeo, ringMat);
-  scene.add(ring);
-  const arrow = new Build(blocks).prism(0.2, 0, 0.3, 4, "gold", [0, 0, 0]).box([0.13, 0.26, 0.13], "gold", [0, 0.26, 0]).build(false);
-  mark(arrow);
-  scene.add(arrow);
+  const prepare = async () => {
+    const hits = new Set(stations.plays.flatMap((p) => p.hits));
+    const before: { o: THREE.Object3D; visible: boolean; culled: boolean }[] = [];
+    scene.traverse((o) => before.push({ o, visible: o.visible, culled: o.frustumCulled }));
+    camera.position.set(0, 3, 9);
+    camera.lookAt(0, 1, 0);
+    // The lamps at the cabin are only there when it is. Every material has a version for each number of lights
+    for (const lamps of [false, true]) {
+      before.forEach(({ o }) => {
+        o.visible = !hits.has(o as THREE.Mesh) && (lamps || !(o instanceof THREE.PointLight));
+        o.frustumCulled = false;
+      });
+      await output.warm();
+      if (gone) return;
+    }
+    before.forEach(({ o, visible, culled }) => {
+      o.visible = visible;
+      o.frustumCulled = culled;
+    });
+  };
+  let gone = false;
+  /** Which stops the visitor has tried. */
+  const tried = STOPS.map(() => false);
 
   const shotPos = new THREE.Vector3();
   const shotLook = new THREE.Vector3();
@@ -231,6 +304,11 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
   const track = new THREE.Vector3();
   const was = new THREE.Vector3();
   const pace = new THREE.Vector3();
+  /** The camera, taken apart: the point it goes along with, and where it stands and looks from there. */
+  const camAt = new THREE.Vector3();
+  const camOff = new THREE.Vector3();
+  const lookOff = new THREE.Vector3();
+  let hurry = 0;
 
   /** Camera for a point on the journey. `raw` keeps moving while `f` rests at a stop. */
   const place = (f: number, raw: number) => {
@@ -240,8 +318,10 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
     const B = mobile ? STOPS[i + 1].mobile : STOPS[i + 1];
     const x0 = stopX(i);
     const x1 = stopX(i + 1);
+    const z0 = stopZ(i);
+    const z1 = stopZ(i + 1);
     const mix = (a: number[], b: number[], out: THREE.Vector3) =>
-      out.set(lerp(x0 + a[0], x1 + b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
+      out.set(lerp(x0 + a[0], x1 + b[0], t), lerp(a[1], b[1], t), lerp(z0 + a[2], z1 + b[2], t));
     mix(A.cam, B.cam, wantPos);
     mix(A.look, B.look, wantLook);
     wantFov = lerp(A.fov, B.fov, t);
@@ -254,8 +334,14 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
       const sx = track.x;
       const sz = track.z;
       const far = mobile ? 1.55 : 1;
-      shotPos.set(sx + shot.cam[0] * far, shot.cam[1] * far, sz + shot.cam[2] * far);
-      shotLook.set(sx + shot.look[0], shot.look[1] + (mobile ? 0.6 : 0), sz + shot.look[2]);
+      // It turns with the road, a little less than the spider does
+      const way = -slant(sx) * 0.8;
+      shotPos.set(shot.cam[0] * far, shot.cam[1] * far, shot.cam[2] * far).applyAxisAngle(UP, way);
+      shotLook.set(shot.look[0], shot.look[1] + (mobile ? 0.6 : 0), shot.look[2]).applyAxisAngle(UP, way);
+      shotPos.x += sx;
+      shotPos.z += sz;
+      shotLook.x += sx;
+      shotLook.z += sz;
       wantPos.lerp(shotPos, w);
       wantLook.lerp(shotLook, w);
       // Rise with a leap, but by less than the spider does, so the height still shows
@@ -277,6 +363,15 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
     arm.multiplyScalar(stepBack);
     wantPos.addVectors(wantLook, arm);
     wantPos.y += lift;
+    // Tilt down as far as it takes to have its feet in the picture, with room for the route bar below them
+    {
+      const [dx, dz] = [wantLook.x - wantPos.x, wantLook.z - wantPos.z];
+      const far = Math.hypot(dx, dz);
+      const near = ((track.x - wantPos.x) * dx + (track.z - wantPos.z) * dz) / far - 0.9;
+      const tilt = Math.atan2(wantLook.y - wantPos.y, far);
+      const over = tilt - Math.atan2(-0.1 - wantPos.y, Math.max(1, near)) - 0.7 * ((wantFov * Math.PI) / 360);
+      if (over > 0) wantLook.y = wantPos.y + Math.tan(tilt - over) * far;
+    }
     // Never dip under the hills
     wantPos.y = Math.max(wantPos.y, groundHeight(wantPos.x, wantPos.z) + 0.3);
   };
@@ -300,12 +395,35 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
     const key = mobile ? "walkerMobile" : "walker";
     const a = STOPS[i][key];
     const b = STOPS[i + 1][key];
-    // Swing toward the viewer on the way, to pass in front of each station
-    const swing = Math.sin(t * Math.PI) * (i === 0 ? 0.6 : 2.4);
-    return [
-      lerp(stopX(i) + a[0], stopX(i + 1) + b[0], t),
-      lerp(a[1], b[1], t) + swing,
-    ] as const;
+    const x = lerp(stopX(i) + a[0], stopX(i + 1) + b[0], t);
+    // Step toward the viewer on the way, to pass in front of what stands at each stop. In an upright window it
+    // stands further forward to begin with, and has less far to go
+    const [out, from, till] = PASSING[i];
+    const stands = lerp(a[1], b[1], t);
+    const lane = Math.max(stands, lerp(STOPS[i].walker[1], STOPS[i + 1].walker[1], t) + out);
+    const z = bend(x) + lerp(stands, lane, smoothstep(0, from, t) * (1 - smoothstep(till, 1, t)));
+    // Along the middle of the bridge
+    const over = smoothstep(PIER.from - 2, PIER.from + 0.4, x) * (1 - smoothstep(PIER.to - 0.4, PIER.to + 3, x));
+    return [x, keepToBoards(x, lerp(z, pierLine(x), over * 0.85))] as const;
+  };
+
+  /**
+   * Where to make for. With a long way to go that is a place on the road from where a straight leap stays close to it, so
+   * that it goes round what stands at the stops, and not over the desk and through the tea.
+   */
+  const headFor = (f: number, at: number) => {
+    if (Math.abs(f - at) < 0.4) return walkTo(f);
+    const [x0, z0] = [walker.position.x, walker.position.z];
+    for (const reach of [1.2, 1, 0.82, 0.66, 0.5]) {
+      const g = at + Math.max(-reach, Math.min(reach, f - at));
+      const [x1, z1] = walkTo(g);
+      const clear = [0.2, 0.35, 0.5, 0.65, 0.8].every((s) => {
+        const [x, z] = walkTo(lerp(at, g, s));
+        return Math.abs(lerp(z0, z1, (x - x0) / (x1 - x0 || 1)) - z) < 1.1;
+      });
+      if (clear || reach === 0.5) return [x1, z1] as const;
+    }
+    return walkTo(f);
   };
 
   /** What a click there would land on: the ground at the start, the subject of the scene elsewhere. */
@@ -313,25 +431,42 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
     if (now < 0 || room) return null;
     ray.setFromCamera(mouse.set(nx, ny), camera);
     if (now > 0) return ray.intersectObjects(stations.plays[now].hits, false)[0]?.point ?? null;
-    // The camera is close to the ground, so a click just over the horizon still means the ground
-    const { origin, direction } = ray.ray;
-    if (direction.y > 0.05) return null;
-    if (!ray.ray.intersectPlane(floor, hit) || hit.z < -4) hit.copy(direction).multiplyScalar((-4 - origin.z) / direction.z).add(origin);
-    // As far as the open ground goes
-    hit.x = Math.max(mobile ? -2.4 : -5.2, Math.min(mobile ? 2.4 : 4.6, hit.x));
-    hit.z = Math.max(-4.2, Math.min(mobile ? 3 : -0.2, hit.z));
+    // Open ground only: not on the tea, not far off and not right in front of the lens
+    if (!ray.ray.intersectPlane(floor, hit)) return null;
+    const v = hit.z - bend(hit.x);
+    if (v < yardEnd(planX(hit.x)) + 0.6 || v > 4.6) return null;
+    const away = Math.hypot(hit.x - camera.position.x, hit.z - camera.position.z) / stepBack;
+    if (away < 3.4 || away > 14.5) return null;
     return hit;
   };
   const mouse = new THREE.Vector2();
+  /** Which of the things that can be carried is there, or -1. Measured in the picture, with some room for a finger. */
+  const handleOn = (nx: number, ny: number, finger: boolean) => {
+    const handles = now >= 0 && !room ? stations.plays[now].handles : undefined;
+    if (!handles) return -1;
+    let best = finger ? 0.15 : 0.1;
+    let id = -1;
+    for (let i = 0; i < handles.count; i++) {
+      const p = handles.at(i, seat);
+      if (!p) continue;
+      p.project(camera);
+      const far = Math.hypot((p.x - nx) * camera.aspect, p.y - ny) / (mobile ? 0.7 : 1);
+      if (far < best) [best, id] = [far, i];
+    }
+    return id;
+  };
+  let handle = -1;
+  let carrying: NonNullable<(typeof stations.plays)[number]["handles"]> | null = null;
 
   return {
     canvas: renderer.domElement,
+    prepare,
     frame(dt, progress, clock, weather, draw = true) {
       elapsed += dt;
       const p = Math.max(0, Math.min(1, progress));
       const first = smooth < 0;
       if (first) smooth = p;
-      smooth += (p - smooth) * Math.min(1, dt * (reducedMotion ? 18 : 6));
+      smooth += (p - smooth) * Math.min(1, dt * (reducedMotion ? 18 : 10));
       const raw = smooth * LAST;
       const f = holdAtStops(raw);
       const stop = Math.round(f);
@@ -349,19 +484,65 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
       // Set off slightly ahead of the spider and arrive exactly with it
       const at = walked(walker.position.x);
       const lead = lerp(walked(track.x), at, smoothstep(0.25, 0.6, at - Math.min(LAST - 1, Math.floor(at))));
+      const seen = first ? f : at;
       place(first ? f : lead, raw);
-      if (first) {
-        camPos.copy(wantPos);
-        camLook.copy(wantLook);
-        lens = wantFov;
+      // In a hurry it is seen from one side, from a little further off, all the way: views that change with every stop it
+      // rushes past would only be confusing
+      if (hurry > 0.001) {
+        const far = mobile ? 1.5 : 1;
+        const [k, back] = [smoothstep(0, 0.6, hurry), pace.x < 0 ? -1 : 1];
+        shotPos.set(-0.8 * back * far, 3.4 * far, 10.4 * far).add(track);
+        shotLook.set((mobile ? 0.45 : 1.5) * back, 1.5, -0.6).add(track);
+        wantPos.lerp(shotPos, k);
+        wantLook.lerp(shotLook, k);
+        wantFov = lerp(wantFov, 46, k);
+        wantPos.y = Math.max(wantPos.y, groundHeight(wantPos.x, wantPos.z) + 0.8);
       }
       chase += ((walker.leaping ? 1 : 0) - chase) * Math.min(1, dt * (walker.leaping ? 20 : 4));
+      // It keeps up with the spider however fast that is, but in a hurry it takes its time over swinging round to the next
+      // view, or whole scenes' worth of angles would go by in a second
+      const fast = Math.hypot(pace.x, pace.z);
+      if (!reducedMotion) {
+        // For as long as there is far to go, also while it gathers for the next leap
+        const rush = Math.max(smoothstep(11, 24, fast), hurry > 0.3 ? smoothstep(0.35, 0.7, Math.abs(f - at)) : 0);
+        hurry += (rush - hurry) * Math.min(1, dt * (rush > hurry ? 12 : 1.6));
+      }
       const ease = first ? 1 : Math.min(1, dt * lerp(9, 17, chase));
-      camPos.lerp(wantPos, ease);
-      camLook.lerp(wantLook, ease);
+      const swing = first ? 1 : Math.min(1, dt * lerp(lerp(9, 5.5, smoothstep(5, 10, fast)), 4, hurry));
+      camAt.lerp(track, ease);
+      camOff.lerp(arm.subVectors(wantPos, track), swing);
+      lookOff.lerp(arm.subVectors(wantLook, track), swing);
+      camPos.addVectors(camAt, camOff);
+      camLook.addVectors(camAt, lookOff);
+      camPos.y = Math.max(camPos.y, groundHeight(camPos.x, camPos.z) + 0.3);
       camera.position.copy(camPos);
       camera.lookAt(camLook);
-      lens += (wantFov - lens) * ease;
+      if (now < 0 || room) hand = null;
+      // A spring with no bounce in it: close behind the hand, and in no hurry on the way back
+      const pull = hand ? 18 : 6.5;
+      for (const [k, v] of [["side", "vSide"], ["up", "vUp"]] as const) {
+        const by = peek[k] - (hand?.[k] ?? 0);
+        const push = peek[v] + pull * by;
+        const fade = Math.exp(-pull * dt);
+        peek[k] = (hand?.[k] ?? 0) + (by + push * dt) * fade;
+        peek[v] = (peek[v] - pull * push * dt) * fade;
+      }
+      if (Math.abs(peek.side) + Math.abs(peek.up) > 1e-4) {
+        arm.subVectors(camPos, camLook);
+        const far = arm.length();
+        const az = Math.atan2(arm.x, arm.z);
+        const el = Math.asin(arm.y / far);
+        // It gives way less and less towards the end, instead of stopping dead
+        const soft = (x: number, most: number) => most * Math.tanh(x / Math.max(0.05, most));
+        const half = Math.atan(Math.tan((lens * Math.PI) / 360) * camera.aspect);
+        const most = (peek.side > 0 ? PEEK_SIDE.right : PEEK_SIDE.left)[stop];
+        const side = peek.side > 0 ? soft(peek.side, Math.min(most, SEAM - half - az)) : soft(peek.side, Math.min(most, SEAM - half + az));
+        const up = peek.up > 0 ? soft(peek.up, Math.max(0.05, PEEK.high - el)) : soft(peek.up, Math.max(0.05, el - PEEK.low));
+        camera.position.setFromSphericalCoords(far, Math.PI / 2 - el - up, az + side).add(camLook);
+        camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 0.35);
+        camera.lookAt(camLook);
+      }
+      lens += (wantFov - lens) * swing;
       camera.fov = lens;
 
       // Closing in on the pilot, on an arc round him rather than straight through whatever is between
@@ -406,32 +587,37 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
       const rainy = weather.rain;
       // The weather changes gradually. Snow takes a while to settle, and longer to go
       SKY_KEYS.forEach((k) => (skies[k] += (weather[k] - skies[k]) * (first ? 1 : Math.min(1, dt * 0.9))));
-      if (weather.snow > 0.05) settled = first ? 1 : Math.min(1, settled + dt * 0.22);
-      else settled = Math.max(0, settled - dt * 0.16);
+      settled = first ? weather.ground : settled < weather.ground ? Math.min(weather.ground, settled + dt * 0.22) : Math.max(weather.ground, settled - dt * 0.16);
       // Rain soaks things within seconds. They dry slowly, and under snow they are not wet
       wet = first ? (rainy > 0.05 ? 1 : 0) : rainy > 0.05 ? Math.min(1, wet + dt * 0.3 * (0.4 + rainy)) : Math.max(0, wet - dt * 0.07);
       elements.uSettled.value = settled;
+      elements.uLamps.value = smoothstep(0.5, 2.2, light.lamps) * 1.0;
       elements.uWet.value = wet;
+      elements.uCover.value = skies.clouds * (1 - skies.fog);
+      elements.uRim.value.copy(light.horizon).lerp(light.top, 0.3).multiplyScalar(lerp(0.34, 0.95, light.stars));
       elements.uRaining.value = skies.rain;
       elements.uWind.value = reducedMotion ? 0 : skies.wind;
       elements.uBeat.value = reducedMotion ? 0 : onSteps(elapsed, 8);
       if (!reducedMotion) drift += dt * (0.05 + skies.wind * 0.3);
       since += dt;
-      if (skies.storm > 0.6 && !reducedMotion && since > next) {
+      if (skies.storm > 0.6 && since > next) {
         since = 0;
+        // Light gets here first
+        window.setTimeout(() => gone || cue("thunder"), 700 + Math.random() * 1800);
         next = 7 + Math.random() * 8;
         strike.shape = Math.random() * 90;
         // Mostly right of the middle, clear of the headline
         strike.aside = mobile ? 0.08 + Math.random() * 0.2 : 0.14 + Math.random() * 0.34;
       }
       // One flash with a weaker echo, never a flicker: rapid flashing can harm people
-      strike.flash = since < 0.12 ? 1 : since < 0.3 ? 0.25 : since < 0.42 ? 0.6 : since < 0.9 ? 0.6 * (1 - (since - 0.42) / 0.48) : 0;
+      strike.flash = reducedMotion ? 0 : since < 0.12 ? 1 : since < 0.3 ? 0.25 : since < 0.42 ? 0.6 : since < 0.9 ? 0.6 * (1 - (since - 0.42) / 0.48) : 0;
       const { grey, storm, rain, snow, fog: haar } = skies;
       light.horizon.multiplyScalar((1 - 0.2 * grey) * (1 - 0.45 * storm));
       light.top.lerp(light.horizon, 0.45 * grey);
-      light.sunPower *= lerp(1, 0.42, grey) * (1 - 0.25 * storm);
-      light.hemi *= lerp(1, 1.3, grey) * (1 - 0.3 * storm);
+      light.sunPower *= lerp(1, 0.42, grey) * (1 - 0.25 * storm * (1 - 0.8 * light.stars));
+      light.hemi *= lerp(1, 1.3, grey) * (1 - 0.3 * storm * (1 - 0.8 * light.stars));
       light.env *= 1 - 0.35 * storm;
+      light.hemi *= 1 + 0.35 * settled * light.stars;
       light.glow *= 1 - grey;
       light.mist += haar * 2.6 + rain * 0.25;
       light.fog += rain * 0.005 + snow * 0.007;
@@ -439,7 +625,7 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
 
       // Thinner haze when the camera stands further back, so colours stay the same on a phone
       if (mobile) light.fog /= stepBack * stepBack;
-      fog.color.copy(light.horizon).lerp(light.top, 0.12 + Math.min(1, light.lamps) * 0.36);
+      fog.color.copy(light.horizon).lerp(light.top, 0.12 + Math.min(1, light.lamps) * 0.36 * (1 - light.stars));
       fog.density = light.fog;
       hemi.color.copy(light.top).lerp(light.horizon, 0.45);
       hemi.groundColor.copy(light.ground);
@@ -453,56 +639,80 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
       sun.shadow.intensity = hard;
       sun.shadow.radius = lerp(5, 1.5, hard);
       const tx = Math.round(camLook.x * 8) / 8;
-      sun.target.position.set(tx, 0, -1.5);
+      const tz = Math.round(bend(tx) * 8) / 8;
+      sun.target.position.set(tx, 0, tz - 1.5);
       sun.position.copy(light.sunDir).normalize().multiplyScalar(26).add(sun.target.position);
-      rim.target.position.set(tx, 0.5, 0);
-      rim.position.set(tx + (light.sunDir.x > 0 ? -6 : 6), 5, -8);
+      rim.target.position.set(tx, 0.5, tz);
+      rim.position.set(tx + (light.sunDir.x > 0 ? -6 : 6), 5, tz - 8);
       rim.color.copy(light.horizon);
       rim.intensity = 0.5 + light.lamps * 0.35;
       scene.environmentIntensity = light.env * 0.55;
+      // The lamps have an eye for the light: off in daylight, and on at dusk or when rain, a storm or fog makes it dark
+      const gloom = light.lamps + (skies.rain * 0.3 + skies.fog * 0.2 + skies.snow * 0.2) * (1 - light.stars);
+      const wanted = smoothstep(0.47, 0.6, gloom);
+      lampsOn = first ? wanted : lampsOn + (wanted - lampsOn) * Math.min(1, dt * 1.8);
+      elements.uLamps.value *= lampsOn;
+      elements.uLit.value = lampsOn;
+      blocks.light(lampsOn, light.lamps);
       blocks.glow.lamp.emissiveIntensity = 0.3 + light.lamps * 0.5;
-      blocks.glow.window.emissiveIntensity = Math.max(0, light.lamps - 0.35) * 0.4;
-      blocks.glow.beacon.emissiveIntensity = 0.8 + (Math.sin(elapsed * 3.2) * 0.5 + 0.5) * light.lamps * 1.6;
-      walker.setLamp(0.35 + light.lamps * 0.25);
-      walker.pilot.size((0.38 * renderer.domElement.height) / (2 * camera.position.distanceTo(walker.pilot.head.getWorldPosition(seat)) * Math.tan((camera.fov * Math.PI) / 360)));
+      blocks.glow.beacon.emissiveIntensity = 0.3 + 0.5 * lampsOn + (Math.sin(elapsed * 3.2) * 0.5 + 0.5) * light.lamps * 1.6;
       walker.pilot.light((1 - light.stars) * (1 - 0.8 * skies.grey), near * 0.3 * Math.max(light.stars, skies.storm * 0.6));
-      // Full beam only at the cabin. On open ground it would be one big orange patch
-      walker.headlight.intensity = Math.max(0, light.lamps - 1.5) * lerp(7, 44, smoothstep(3.4, 4, f));
+      // The real beam is only for the cabin, where there is something to shine on. Elsewhere it is a pool on the ground, and none
+      // at the map, which it would only catch by the rim
+      const full = smoothstep(LAST - 0.6, LAST, seen);
+      const dark = Math.max(0, light.lamps - 1.5);
+      // It is there to walk by. At a stop it is turned down, and the lamps that belong there light what there is to see. Off
+      // while the map is read, and in the middle of a leap
+      const parked = 1 - smoothstep(0.03, 0.22, Math.abs(seen - Math.round(seen)));
+      const shines = Math.min(1, dark) * lerp(1, 0.42, parked) * smoothstep(0.05, 0.35, Math.abs(seen - STOP.robots)) * smoothstep(0.75, 0.0, walker.hop);
+      // Its beam only shows where there is something in the air
+      walker.setLamp(lampsOn * (0.35 + light.lamps * 0.25 + dark * 0.7), shines * lerp(0.3, 1.35, scatterIn(skies)));
+      walker.headlight.intensity = dark * 26 * full;
+      elements.uBeam.value.set(walker.position.x, walker.position.z, walker.heading, shines * (1 - full));
       sky.update(light, camera, elapsed, mobile, skies, strike, drift, settled);
 
       const [wx, wz] = walkTo(f);
       const heading = STOPS[stop].heading;
       if (first) walker.teleport(wx, wz, heading);
-      now = Math.abs(f - stop) < 0.05 ? stop : -1;
+      now = Math.abs(f - stop) < 0.09 ? stop : -1;
       const play = stations.plays[stop];
       const job = { play, stop, there: 1 - smoothstep(0.04, 0.3, Math.abs(walked(walker.position.x) - stop)), aside: smoothstep(0, 0.5, near) };
-      walker.setTarget(wx, wz);
+      const [tx1, tz1] = headFor(f, seen);
+      walker.setTarget(tx1, tz1);
       walker.update({ dt, elapsed, idleHeading: heading, viewer: camera.position, waving: greeting && !reducedMotion, job });
 
       dust.update(dt);
       terrain.update(elapsed, light, sun.shadow.intensity);
-      stations.update(elapsed, f, light, dt, walker.hands);
-      // The start is kept quiet: the button in the caption says enough there
-      const inviting = now > 0 && !tried[now] && !room && job.there > 0.95;
-      pointed += ((inviting ? 1 : 0) - pointed) * Math.min(1, dt * 8);
-      arrow.visible = pointed > 0.02;
-      if (arrow.visible) {
-        const beat = reducedMotion ? 0 : onSteps(elapsed, 12);
-        arrow.position.copy(play.marker);
-        arrow.position.y += Math.abs(Math.sin(beat * 3)) * 0.22;
-        arrow.rotation.y = beat * 1.2;
-        arrow.scale.setScalar(pointed * (mobile ? 1.35 : 1));
+      prints.update(dt, skies.snow);
+      layDrifts(settled);
+      harbour.update(elapsed, dt, walker.position.x, walker.position.z);
+      // Where the mouse points, or where a finger would go, the scene shows what would happen
+      handle = hand || carrying || !pointing ? -1 : handleOn(pointing.x, pointing.y, false);
+      stations.plays.forEach((s, i) => s.handles?.over(i === now ? handle : -1));
+      if (carrying && now < 0) {
+        carrying.drop(false);
+        carrying = null;
       }
+      const target = hand || carrying || handle >= 0 ? null : pointing ? found(pointing.x, pointing.y) : touch && inviting ? (stations.plays[stop].tap ?? null) : null;
+      stations.plays.forEach((s, i) => s.hint(i === now ? target : null));
+      pointed = target !== null && pointing !== null;
+      // By where the spider is and not by the page, which may be scenes ahead of it: otherwise the bridge would be put away
+      // while it is still running across
+      stations.update(elapsed, seen, light, dt, walker.hands);
+      inviting = now >= 0 && !tried[now] && !room && job.there > 0.95;
 
-      if (ringMat.opacity > 0.01) {
-        ringMat.opacity = Math.max(0, ringMat.opacity - dt * 1.1);
-        ring.scale.setScalar(1 + (0.9 - ringMat.opacity) * 1.6);
-      }
+      // At the containers the railing is in between. By the spider, so that it is done when it arrives
+      dots.uDots.value = 1 - smoothstep(0.1, 0.34, Math.abs(at - STOP.agents));
 
       if (!draw) return;
       // Fog is a shade lighter than the haze, so the banks show against the hills
       mistColor.copy(light.horizon).lerp(white, 0.35 * (1 - light.stars)).lerp(moonlit, light.stars * light.stars * 0.9);
-      output.render({ haze: light.fog, mist: light.mist, mistColor, night: light.stars, time: onSteps(elapsed, 8), day, sky: skies, settled, flash: strike.flash, drift, reach: stepBack * (mobile ? 1.3 : 1), clock: reducedMotion ? 0 : elapsed });
+      camera.updateMatrixWorld();
+      const turn = camera.matrixWorld.elements;
+      const across = light.sunDir.x * turn[0] + light.sunDir.z * turn[2], away = -(light.sunDir.x * turn[8] + light.sunDir.z * turn[10]);
+      // A puddle catches it just inside the edge on that side, so this points the other way
+      elements.uGleam.value.set(-across, -away, 0).normalize();
+      output.render({ wet, sun: light.sunDir, lit: lampsOn, haze: light.fog, mist: light.mist, mistColor, night: light.stars, time: onSteps(elapsed, 8), day, sky: skies, settled, flash: strike.flash, drift, reach: stepBack * (mobile ? 1.3 : 1), clock: reducedMotion ? 0 : elapsed });
     },
     resize(nw, nh) {
       mobile = nw / nh < 1.05;
@@ -512,19 +722,55 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
     pointer(nx, ny) {
       ptr.set(nx, ny);
     },
+    along: () => walked(walker.position.x),
+    steady: () => now >= 0 && !room,
+    look(by) {
+      hand = by && now >= 0 && !room ? by : null;
+    },
     click(nx, ny) {
       const at = found(nx, ny);
       if (!at) return;
       tried[now] = true;
-      stations.plays[now].act(now === 0 || now === 3 ? at : undefined);
-      if (now) return;
-      ring.position.set(at.x, groundHeight(at.x, at.z) + 0.04, at.z);
-      ringMat.opacity = 0.9;
+      visitorActed();
+      stations.plays[now].act(now === STOP.start || now === STOP.robots || now === STOP.clinic ? at : undefined);
     },
-    over: (nx, ny) => found(nx, ny) !== null,
+    grab(nx, ny, finger) {
+      const id = handleOn(nx, ny, finger);
+      const handles = id >= 0 ? stations.plays[now].handles : undefined;
+      if (!handles) return false;
+      tried[now] = true;
+      visitorActed();
+      if (handles.take(id)) carrying = handles;
+      return true;
+    },
+    carry(nx, ny) {
+      if (!carrying) return;
+      ray.setFromCamera(mouse.set(nx, ny), camera);
+      carrying.carry(ray.ray);
+    },
+    drop(moved) {
+      visitorActed();
+      carrying?.drop(moved);
+      carrying = null;
+    },
+    loose: () => handle >= 0,
+    point(at) {
+      pointing = at && mouseAt.set(at[0], at[1]);
+    },
+    touch(on) {
+      touch = on;
+    },
+    pointed: () => pointed,
+    tap() {
+      const at = touch && inviting && !hand && stations.plays[now].tap;
+      if (!at) return null;
+      seat.copy(at).project(camera);
+      return { x: seat.x, y: seat.y };
+    },
     play() {
       if (now < 0) return;
       tried[now] = true;
+      visitorActed();
       stations.plays[now].act();
     },
     pilot() {
@@ -543,17 +789,20 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
     },
     focused: () => near,
     greet(on) {
+      if (on && !greeting) cue("hello");
       greeting = on;
     },
     dispose() {
+      gone = true;
       walker.dispose();
       dust.dispose();
       stations.dispose();
+      harbour.dispose();
+      prints.dispose();
       terrain.dispose();
       sky.dispose();
       far.dispose();
-      ringGeo.dispose();
-      ringMat.dispose();
+      shapes.dispose();
       env.dispose();
       blocks.dispose();
       output.dispose();

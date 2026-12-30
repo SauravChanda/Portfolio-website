@@ -1,7 +1,9 @@
 import type Lenis from "lenis";
 
-/** How far from a stop, in stops, its text is still fully solid. The text fade starts here too. */
+/** How far from a stop, in stops, its text is still fully solid. The text fade starts here. */
 export const SOLID = 0.24;
+/** A scroll that has got this far from a stop is meant to go on to the next. */
+const ONWARD = 0.12;
 /** How long the scroll has to be left alone before the page starts to glide, in ms. */
 const WAIT = 160;
 /** Glide time in seconds: a base, plus this much for each whole stop still to go. */
@@ -13,20 +15,20 @@ const TAKE_OVER_SPEED = 0.6;
 /**
  * Which stop to glide to when scrolling that began at `from` comes to rest at `at` (both counted in
  * stops), or null to leave the page where it is. It only ever finishes the move that was started:
- * coming up to a stop it goes the rest of the way, and once a stop's text has begun to fade behind
- * you it carries on to the next one, never back.
+ * coming up to a stop it goes the rest of the way, and once a stop is clearly behind you it carries
+ * on to the next one, never back.
  */
 export function settleStop(from: number, at: number): number | null {
   const near = Math.round(at);
   const off = at - near;
   if (Math.abs(off) < 0.002) return null;
   const move = at - from;
-  if (Math.abs(move) < 0.002) return Math.abs(off) > SOLID ? near : null;
+  if (Math.abs(move) < 0.002) return Math.abs(off) > ONWARD ? near : null;
 
   const dir = Math.sign(move);
   const past = off * dir;
-  if (past > SOLID) return near + dir;
-  // A small move away from a stop you were already at: stay, its text is still solid
+  if (past > ONWARD) return near + dir;
+  // A small move away from a stop you were already at: stay
   if (past > 0 && (from - near) * dir > -0.02) return null;
   return near;
 }

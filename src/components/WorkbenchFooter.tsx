@@ -50,8 +50,8 @@ export function WorkbenchFooter({
         className="bank absolute inset-x-0 -top-px h-10 w-full sm:h-20"
         aria-hidden="true"
       >
-        <path d={edge((i) => LIP[i % LIP.length])} className="fill-(--bank-shade) [[data-weather=snow]_&]:fill-(--snowbank-shade)" />
-        <path d={edge(() => 0)} className="fill-(--bank) [[data-weather=snow]_&]:fill-(--snowbank)" />
+        <path d={edge((i) => LIP[i % LIP.length])} className="fill-(--bank-shade) [[data-ground=snow]_&]:fill-(--snowbank-shade)" />
+        <path d={edge(() => 0)} className="fill-(--bank) [[data-ground=snow]_&]:fill-(--snowbank)" />
       </svg>
 
       <div className="px-5 pt-24 pb-10 sm:px-8 sm:pt-36">

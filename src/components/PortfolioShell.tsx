@@ -7,11 +7,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AboutDrawer, roomBesideAbout } from "@/components/AboutDrawer";
 import { AgentsDrawer } from "@/components/AgentsDrawer";
 import { AgentViewOverlay } from "@/components/AgentViewOverlay";
+import { CursorSays } from "@/components/CursorSays";
 import { MechScrollScene } from "@/components/MechScrollScene";
 import { PaperCaseStudyDrawer } from "@/components/PaperCaseStudyDrawer";
 import { PaperMcpDrawer } from "@/components/PaperMcpDrawer";
 import { HEADLINES, SceneHeadline, type Headline } from "@/components/SceneHeadline";
 import { RouteBar, type RouteBarHandle } from "@/components/RouteBar";
+import { PixelIcon } from "@/components/PixelIcon";
+import { ScrollWheel, type ScrollWheelHandle } from "@/components/ScrollWheel";
+import { SoundIcon } from "@/components/SoundIcon";
+import { SoundNote } from "@/components/SoundNote";
+import { SoundRadio } from "@/components/SoundRadio";
 import { TimeDial } from "@/components/TimeDial";
 import { WeatherAsk } from "@/components/WeatherAsk";
 import { WeatherIcon } from "@/components/WeatherIcon";
@@ -19,6 +25,8 @@ import { WeatherWindow } from "@/components/WeatherWindow";
 import { WorkbenchFooter } from "@/components/WorkbenchFooter";
 import { WorkbenchPreloader } from "@/components/WorkbenchPreloader";
 import { PORTFOLIO, type CaseStudy } from "@/data/portfolio";
+import { cue } from "@/lib/sound/cues";
+import { audible, muffle, soundHere, toggleSound, useSound, walkedTo } from "@/lib/sound/sound";
 import { createScrollSettle, SOLID } from "@/lib/scroll-settle";
 import { keepWeatherFresh, startWeather, useWeather, weatherKind } from "@/lib/weather";
 import { clockText, dayNow, HOUR_PICKED, hourNow, showTime } from "@/lib/world/clock";
@@ -33,7 +41,7 @@ interface Act {
   heightVh: number;
   headline: Headline;
   text: string;
-  /** What the visitor can do in this scene. Clicking the scene does the same. */
+  /** What the visitor can do in this scene by clicking it. */
   play: string;
   /** The button that opens a panel: a project, the agents or the MCP server. */
   more?: { opens: CaseStudy["slug"] | "agents" | "mcp"; label: string };
@@ -67,6 +75,24 @@ const ACTS: Act[] = [
     more: { opens: "agents", label: "What I'm working on" },
   },
   {
+    id: "specc",
+    label: "APIs",
+    heightVh: 165,
+    headline: HEADLINES.specc,
+    text: "I led Specc at Ymir: hook up a pipe and two APIs talk. Gemini suggests where it goes.",
+    play: "Start the pump",
+    more: { opens: "specc", label: "Read about Specc" },
+  },
+  {
+    id: "clinic",
+    label: "Clinic",
+    heightVh: 165,
+    headline: HEADLINES.clinic,
+    text: "I led Dr.Dropin at Ymir: booking, video visits and the clinic's day in one place.",
+    play: "Book a slot",
+    more: { opens: "dr-dropin", label: "Read about Dr.Dropin" },
+  },
+  {
     id: "map",
     label: "Robots",
     heightVh: 175,
@@ -89,6 +115,9 @@ const LAST = ACTS.length - 1;
 /** Extra scrolling on the last stop, after the walk has ended and before the footer slides in. */
 const LINGER_VH = 100;
 
+const DOWN = ["  kk  ", "  kk  ", "  kk  ", "kkkkkk", " kkkk ", "  kk  "];
+const DOWN_INK = { k: "#c4491d" };
+
 export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   const [sceneReady, setSceneReady] = useState(false);
   /** False where there is no 3D, and so nothing to play with. */
@@ -106,13 +135,17 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   /** About me: first the camera goes to the pilot ("going"), then the details come in beside him, or without him where he can't be seen. */
   const [about, setAbout] = useState<"going" | "live" | "plain" | null>(null);
   const meeting = about === "going" || about === "live";
-  /** The small panel that is open: the dial for the time, or the window for the weather. They share one place. */
-  const [dial, setDial] = useState<"time" | "weather" | null>(null);
-  const toggleDial = useCallback((which: "time" | "weather") => setDial((v) => (v === which ? null : which)), []);
+  /** The visitor is dragging the view round, and the words make way. */
+  const [looking, setLooking] = useState(false);
+  /** The small panel that is open: the dial for the time, the window for the weather, or the radio for the sound. They share one place. */
+  const [dial, setDial] = useState<"time" | "weather" | "sound" | null>(null);
+  const toggleDial = useCallback((which: "time" | "weather" | "sound") => setDial((v) => (v === which ? null : which)), []);
   /** The time shown in the menu. Empty until the visitor's clock is known. */
   const [clock, setClock] = useState("");
 
-  const { report, picked } = useWeather();
+  const { report, picked, where } = useWeather();
+  const sound = useSound();
+  const soundOn = audible(sound);
   const weather = weatherKind();
   /** The card that offers the visitor's own weather. It stays away from the start, which is busy enough. */
   const [askOpen, setAskOpen] = useState(false);
@@ -124,8 +157,14 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   const progressRef = useRef(0);
   const lenisRef = useRef<Lenis | null>(null);
   const settleRef = useRef<ReturnType<typeof createScrollSettle> | null>(null);
+  const alongRef = useRef<(() => number) | null>(null);
+  /** The stop a click on the route leads to, or -1. */
+  const jumpRef = useRef(-1);
   const captionRefs = useRef<(HTMLDivElement | null)[]>([]);
   const routeRef = useRef<RouteBarHandle | null>(null);
+  const wheelRef = useRef<ScrollWheelHandle | null>(null);
+  /** The visitor has found out what scrolling does. */
+  const [walked, setWalked] = useState(false);
 
   // Scroll drives the walk, the captions and the route marker together
   useEffect(() => {
@@ -151,6 +190,9 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       raf = requestAnimationFrame(tick);
     }
 
+    /** How far the page has been scrolled, in stops, and whether it is down at the footer. */
+    let at = 0;
+    let down = false;
     const update = () => {
       if (!trackRef.current) return;
       const room = walkRoom();
@@ -158,25 +200,60 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       const p = Math.max(0, Math.min(1, y / room));
       progressRef.current = p;
       const f = p * LAST;
+      walkedTo(f);
       setActiveAct(Math.round(f));
       const linger = lingerRef.current?.offsetHeight ?? 0;
       const footer = y > room + linger + window.innerHeight * 0.12;
       setInFooter(footer);
 
+      at = f;
+      down = footer;
+      routeRef.current?.setProgress(p);
+      wheelRef.current?.turn(y);
+      if (f > 0.3) setWalked(true);
+    };
+    update();
+
+    // The words belong to the scene and not to the page: they wait until the spider has got there too, and stops it only
+    // rushes past keep quiet
+    let words = 0;
+    let then = performance.now();
+    const shown = ACTS.map(() => -1);
+    const speak = (now: number) => {
+      words = requestAnimationFrame(speak);
+      const dt = Math.min(0.05, Math.max(0, (now - then) / 1000));
+      then = now;
+      const there = alongRef.current?.() ?? at;
+      if (jumpRef.current >= 0 && Math.abs(at - jumpRef.current) < 0.02 && Math.abs(there - jumpRef.current) < 0.1) jumpRef.current = -1;
+      const jump = jumpRef.current;
       captionRefs.current.forEach((el, i) => {
         if (!el) return;
-        const off = f - i;
-        const show = footer ? 0 : 1 - Math.min(1, Math.max(0, (Math.abs(off) - SOLID) / 0.14));
-        el.style.opacity = String(show);
+        const off = at - i;
+        const page = 1 - Math.min(1, Math.max(0, (Math.abs(off) - SOLID) / 0.14));
+        const near = 1 - Math.min(1, Math.max(0, (Math.abs(there - i) - 0.2) / 0.16));
+        const goal = down || (jump >= 0 && jump !== i) ? 0 : Math.min(page, near);
+        const was = shown[i];
+        // Up in a quarter of a second at the earliest, and down with the scroll
+        const show = was < 0 || reduced ? goal : goal > was ? Math.min(goal, was + dt * 4) : Math.max(goal, was - dt * 9);
+        if (show === was && show === 0) return;
+        shown[i] = show;
+        el.style.opacity = show.toFixed(3);
         el.style.visibility = show > 0.02 ? "visible" : "hidden";
         el.style.transform = reduced ? "" : `translateY(${Math.round(-off * 90)}px)`;
       });
-      routeRef.current?.setProgress(p);
     };
-    update();
+    words = requestAnimationFrame(speak);
+    // Somebody has taken over from a click on the route
+    const takeOver = (e: Event) => {
+      if (!(e instanceof KeyboardEvent) || /^(Arrow|Page|Home|End)/.test(e.key)) jumpRef.current = -1;
+    };
+    const TAKES = ["wheel", "touchmove", "keydown"] as const;
+    TAKES.forEach((k) => window.addEventListener(k, takeOver, { passive: true }));
     window.addEventListener("scroll", update, { passive: true });
     window.addEventListener("resize", update);
     return () => {
+      cancelAnimationFrame(words);
+      TAKES.forEach((k) => window.removeEventListener(k, takeOver));
       window.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
       cancelAnimationFrame(raf);
@@ -249,6 +326,8 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     return () => {
       document.body.style.overflow = prev;
       lenisRef.current?.start();
+      // It was on its way somewhere
+      if (jumpRef.current >= 0) jumpToActRef.current(jumpRef.current);
     };
   }, [panelOpen]);
 
@@ -263,10 +342,29 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || typing) return;
       if (e.key.toLowerCase() === "t") toggleDial("time");
       if (e.key.toLowerCase() === "w") toggleDial("weather");
+      if (e.key.toLowerCase() === "m") toggleSound(e);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleDial]);
+
+  // Sound belongs to the 3D world. In the plain text version it is quiet
+  useEffect(() => (viewMode === "scroll" ? soundHere() : undefined), [viewMode]);
+  useEffect(() => {
+    muffle(meeting ? 0.3 : panelOpen ? 0.8 : inFooter ? 0.6 : 0);
+  }, [meeting, panelOpen, inFooter]);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current !== panelOpen) cue(panelOpen ? "open" : "close");
+    wasOpen.current = panelOpen;
+  }, [panelOpen]);
+  useEffect(() => {
+    const onPress = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest("button, a, summary, [role=button]")) cue("press");
+    };
+    window.addEventListener("click", onPress);
+    return () => window.removeEventListener("click", onPress);
+  }, []);
 
   const closeDial = useCallback(() => setDial(null), []);
   // A click or tap anywhere else puts the small panel away. Scrolling on a phone, or dragging the sun out over the
@@ -303,14 +401,62 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   // Further down the page the bar is hidden behind the footer, so there is nothing to aim at
   const sunTarget = () => (inFooter ? null : (routeRef.current?.sun() ?? null));
 
+  const jumpToActRef = useRef<(i: number) => void>(() => undefined);
   const jumpToAct = useCallback((i: number) => {
     setMobileMenuOpen(false);
     const track = trackRef.current;
     if (!track) return;
     const y = (i / LAST) * Math.max(1, track.offsetHeight - window.innerHeight);
     settleRef.current?.skip();
-    if (lenisRef.current) lenisRef.current.scrollTo(y, { duration: 1.6 });
-    else window.scrollTo({ top: y });
+    const lenis = lenisRef.current;
+    if (!lenis) return window.scrollTo({ top: y });
+    // As long as it takes to get there on foot, or in a few leaps
+    const far = Math.abs(i - (alongRef.current?.() ?? i));
+    if (far < 0.05 && Math.abs(lenis.scroll - y) < 2) return;
+    jumpRef.current = i;
+    lenis.scrollTo(y, { duration: 1.5 + 0.95 * Math.max(0.2, far), easing: (t) => 0.3 * t + 0.7 * t * t * (3 - 2 * t) });
+  }, []);
+
+  const noteRef = useRef<HTMLParagraphElement | null>(null);
+  // At the very start there is nothing the other way. Rather than do nothing, the wheel springs back and the note hops
+  useEffect(() => {
+    if (!landed || walked) return;
+    let last = 0;
+    const wrong = () => {
+      const now = performance.now();
+      if (window.scrollY > 2 || now - last < 600) return;
+      last = now;
+      wheelRef.current?.balk();
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      noteRef.current?.animate({ transform: ["none", "translateY(-8px)", "none", "translateY(-4px)", "none"] }, { duration: 460, easing: "ease-out" });
+    };
+    let finger = 0;
+    const onWheel = (e: WheelEvent) => e.deltaY < -2 && wrong();
+    const onTouch = (e: TouchEvent) => void (finger = e.touches[0]?.clientY ?? 0);
+    const onSlide = (e: TouchEvent) => (e.touches[0]?.clientY ?? 0) - finger > 24 && wrong();
+    const onKey = (e: KeyboardEvent) => (e.key === "ArrowUp" || e.key === "PageUp") && wrong();
+    const passive = { passive: true } as const;
+    window.addEventListener("wheel", onWheel, passive);
+    window.addEventListener("touchstart", onTouch, passive);
+    window.addEventListener("touchmove", onSlide, passive);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchstart", onTouch);
+      window.removeEventListener("touchmove", onSlide);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [landed, walked]);
+
+  jumpToActRef.current = jumpToAct;
+
+  /** Turning the wheel by hand scrolls the page. */
+  const onWheelDrag = useCallback((by: number, fling = false) => {
+    const lenis = lenisRef.current;
+    jumpRef.current = -1;
+    if (!lenis) window.scrollBy(0, by);
+    else if (fling) lenis.scrollTo(lenis.scroll + by, { duration: 1 });
+    else lenis.scrollTo(lenis.scroll + by, { immediate: true });
   }, []);
 
   const openStudy = useCallback((slug: CaseStudy["slug"]) => {
@@ -332,7 +478,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   }
 
   const lift = "transition-transform duration-150 group-hover:-translate-y-[3px]";
-  const weatherName = picked || !report ? weather : `${report.name}, ${report.temperature}`;
+  const weatherName = picked || !report ? weather : `${report.name}, ${report.temperature}${where && !where.mine ? ` in ${where.name}` : ""}`;
   /** The two buttons that open the panels, in the menu and on phones beside it. */
   const dials = (
     <>
@@ -340,7 +486,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         type="button"
         data-dial
         onClick={() => toggleDial("time")}
-        title="Change the time of day"
+        data-says="Change the time of day"
         aria-label={`Change the time of day, now ${clock}`}
         aria-expanded={dial === "time"}
         className={`group flex h-full items-center gap-2 px-2.5 text-[15px] font-medium leading-none tabular-nums hover:text-gold sm:pl-3.5 ${
@@ -349,13 +495,13 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       >
         {/* The sun or moon from the route bar */}
         <span aria-hidden="true" className={`pixel-art block h-[21px] w-[21px] bg-[image:var(--art-sun)] ${lift}`} />
-        <span className="w-[42px] text-left max-[429px]:hidden">{clock}</span>
+        <span className="w-[42px] text-left max-[429px]:hidden min-[640px]:max-[799px]:hidden">{clock}</span>
       </button>
       <button
         type="button"
         data-dial
         onClick={() => toggleDial("weather")}
-        title="Change the weather"
+        data-says="Change the weather"
         aria-label={`Change the weather, now ${weatherName}`}
         aria-expanded={dial === "weather"}
         className={`group flex h-full items-center gap-2 border-l border-[#4a3628] pl-2.5 pr-3 text-[15px] sm:pr-4 font-medium leading-none tabular-nums hover:text-gold ${
@@ -368,7 +514,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     </>
   );
   const captionButton = "plate pointer-events-auto px-5 py-3 text-[15px] font-semibold leading-none";
-  const navItem = "px-2.5 py-2 text-[15px] font-medium leading-none hover:text-gold min-[720px]:px-3.5";
+  const navItem = "whitespace-nowrap px-2.5 py-2 text-[15px] font-medium leading-none hover:text-gold min-[720px]:px-3.5";
 
   return (
     <div className="relative">
@@ -380,10 +526,12 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
           setSceneReady(true);
         }}
         playRef={playRef}
+        alongRef={alongRef}
         onPilotClick={openAbout}
         meeting={meeting}
         room={roomBesideAbout}
         onMeet={onMeet}
+        onLook={setLooking}
       />
 
       <header
@@ -415,13 +563,26 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
           <button
             type="button"
             onClick={() => setViewMode("agent")}
-            title="Plain text version for AI agents"
+            data-says="Plain text version for AI agents"
             aria-label="Open the plain text version for AI agents"
             className="hidden px-3 py-2 hover:text-gold min-[720px]:block"
           >
             <Terminal className="h-4 w-4" />
           </button>
-          <div className="ml-1 flex h-full border-l border-[#4a3628]">{dials}</div>
+          <div className="ml-1 flex h-full border-l border-[#4a3628]">
+            {dials}
+            <button
+              type="button"
+              data-dial
+              onClick={() => toggleDial("sound")}
+              data-says="Change the sound"
+              aria-label={`Change the sound, now ${soundOn ? "on" : "off"}`}
+              aria-expanded={dial === "sound"}
+              className="group flex h-full items-center border-l border-[#4a3628] pl-3 pr-3.5"
+            >
+              <SoundIcon on={soundOn} held={sound.waiting} className={lift} />
+            </button>
+          </div>
         </nav>
 
         <div className="plate plate-dark pointer-events-auto ml-auto mr-2 flex h-11 sm:hidden">{dials}</div>
@@ -476,12 +637,24 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
           >
             Plain text version
           </button>
+          <button
+            type="button"
+            data-dial
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setDial("sound");
+            }}
+            className="flex items-center gap-3 px-3 py-2.5 text-left"
+          >
+            Sound
+            <SoundIcon on={soundOn} held={sound.waiting} />
+          </button>
         </div>
       )}
 
       {/* Captions sit in the open sky, top left, and move with the scroll */}
       <div className={`pointer-events-none fixed inset-x-0 top-[84px] z-20 px-5 transition-opacity duration-300 sm:top-[112px] sm:px-8 ${
-          meeting ? "opacity-0 [&_*]:!pointer-events-none" : ""
+          meeting || looking ? "opacity-0 [&_*]:!pointer-events-none" : ""
         }`}>
         <div className="relative">
           {ACTS.map((act, i) => {
@@ -500,14 +673,15 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
                 />
                 <p className="caption-text mt-3 max-w-[23em] text-balance text-[15px] font-medium leading-snug sm:mt-5 sm:text-lg">{act.text}</p>
 
-                <div className="mt-4 flex max-w-full flex-wrap gap-2.5 sm:mt-6">
+                <div className="mt-4 flex max-w-full flex-wrap gap-2.5 empty:hidden sm:mt-6">
                   {act.more && (
                     <button type="button" onClick={() => openMore(act.more!.opens)} className={`plate-orange ${captionButton}`}>
                       {act.more.label}
                     </button>
                   )}
+                  {/* The cursor says what a click on the scene does. This is for people without a mouse: it shows only when tabbed to */}
                   {live && (
-                    <button type="button" onClick={() => playRef.current?.()} className={`${act.more ? "plate-cream" : "plate-orange"} ${captionButton}`}>
+                    <button type="button" onClick={() => playRef.current?.()} className={`plate-cream sr-only focus-visible:not-sr-only focus-visible:!px-5 focus-visible:!py-3 ${captionButton}`}>
                       {act.play}
                     </button>
                   )}
@@ -518,11 +692,22 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         </div>
       </div>
 
+      <CursorSays />
+      {landed && !meeting && !panelOpen && !dial && !mobileMenuOpen && <SoundNote waiting={sound.waiting && soundOn} />}
       <RouteBar ref={routeRef} stops={ACTS} active={activeAct} hidden={inFooter || meeting} sunUp={landed} onJump={jumpToAct} onSun={() => toggleDial("time")} />
+      <ScrollWheel ref={wheelRef} hidden={inFooter || meeting} idle={landed && !walked} onDrag={onWheelDrag} />
+      {landed && !walked && !meeting && !panelOpen && !mobileMenuOpen && (
+        <p ref={noteRef} className="scroll-note">
+          <PixelIcon art={DOWN} ink={DOWN_INK} px={2} className="down" />
+          <span className="pointer-coarse:hidden">Scroll down to move</span>
+          <span className="hidden pointer-coarse:inline">Swipe up to move</span>
+        </p>
+      )}
       <TimeDial open={dial === "time" && !inFooter && !panelOpen} onClose={closeDial} />
       <WeatherWindow open={dial === "weather" && !inFooter && !panelOpen} onClose={closeDial} />
+      <SoundRadio open={dial === "sound" && !inFooter && !panelOpen} onClose={closeDial} />
 
-      <WeatherAsk open={askOpen && activeAct > 0 && !dial && !inFooter && !panelOpen && !mobileMenuOpen} onClose={closeAsk} />
+      <WeatherAsk open={askOpen && (!where || where.mine) && activeAct > 0 && !dial && !inFooter && !panelOpen && !mobileMenuOpen} onClose={closeAsk} />
 
       <main className="pointer-events-none relative z-10">
         <div ref={trackRef}>

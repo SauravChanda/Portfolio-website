@@ -44,7 +44,7 @@ void main() {
   gl_FragColor = sky;
 }`;
 
-/** How the mountains are written down. Each facet has one value, from the way it faces. */
+/** How the mountains are written down. */
 const relief = {
   vertex: /* glsl */ `
 attribute vec2 aSlope;
@@ -73,57 +73,53 @@ function round(turn: number, often: number, z: number, seed: number) {
 }
 const ridge = (n: number) => 1 - Math.abs(n * 2 - 1);
 
-/** One range all the way round, `far` metres off, `deep` metres from front to back. */
+/**
+ * One range all the way round, `far` metres off, `deep` metres from front to back. The shape is fine and its light runs
+ * smoothly over it, so that where light meets shade, and snow meets rock, the edge follows spurs and gullies. With
+ * large flat facets it followed the triangles instead.
+ */
 function range(far: number, deep: number, rise: number, seed: number, wild: boolean) {
-  const around = wild ? 260 : 200;
-  const rows = 9;
+  const around = wild ? 900 : 600;
+  const rows = 18;
   const height = (turn: number, row: number) => {
     const t = row / rows;
     // Up from the plain, highest two thirds of the way back
     const across = Math.sin(Math.min(1, t * 0.78) * Math.PI);
     const group = 0.3 + 0.7 * smoothstep(0.3, 0.7, round(turn, 1.6, 0.5, seed + 9));
     const n = wild
-      ? 0.6 * ridge(round(turn, 7, t * 2.2, seed)) + 0.28 * ridge(round(turn, 17, t * 4.5, seed + 3)) + 0.12 * round(turn, 40, t * 9, seed + 5)
-      : 0.7 * round(turn, 6, t * 1.6, seed) + 0.3 * round(turn, 15, t * 3, seed + 3);
+      ? 0.58 * ridge(round(turn, 7, t * 2.2, seed)) + 0.26 * ridge(round(turn, 17, t * 4.5, seed + 3)) + 0.12 * ridge(round(turn, 40, t * 9, seed + 5)) + 0.04 * round(turn, 110, t * 20, seed + 7)
+      : 0.7 * round(turn, 6, t * 1.6, seed) + 0.27 * round(turn, 15, t * 3, seed + 3) + 0.03 * round(turn, 90, t * 12, seed + 5);
     return rise * across * group * (0.12 + 0.88 * Math.pow(n, wild ? 1.6 : 1));
   };
-  const corner = (i: number, k: number) => {
-    const j = i % around;
-    const turn = ((j + (k & 1) * 0.5 + (hash2(j + seed, k) - 0.5) * 0.5) / around) * Math.PI * 2;
-    const off = far + (k / rows) * deep;
-    return new THREE.Vector3(Math.sin(turn) * off, height(turn, k) - 0.02 * far * (k === 0 ? 1 : 0), Math.cos(turn) * off);
-  };
   const pos: number[] = [];
-  const slope: number[] = [];
-  const n = new THREE.Vector3();
-  const e = new THREE.Vector3();
-  const left = new THREE.Vector3();
-  const facet = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
-    n.subVectors(b, a).cross(e.subVectors(c, a)).normalize();
-    if (n.y < 0) n.negate();
-    // Which side is left, seen from the middle
-    left.set(a.z, 0, -a.x).normalize();
-    const lit = 0.5 + 0.9 * n.dot(left);
-    const high = (a.y + b.y + c.y) / 3 / rise;
-    for (const v of [a, b, c]) {
-      pos.push(v.x, v.y, v.z);
-      slope.push(lit, wild ? high : 0);
-    }
-  };
-  for (let k = 0; k < rows; k++)
+  const index: number[] = [];
+  for (let k = 0; k <= rows; k++)
     for (let i = 0; i < around; i++) {
-      const [a, b, c, d] = [corner(i, k), corner(i + 1, k), corner(i, k + 1), corner(i + 1, k + 1)];
-      // Every row starts half a step along from the last
-      if (k & 1) {
-        facet(a, b, d);
-        facet(a, d, c);
-      } else {
-        facet(a, b, c);
-        facet(b, d, c);
-      }
+      const turn = ((i + (k & 1) * 0.5) / around) * Math.PI * 2;
+      const off = far + (k / rows) * deep;
+      pos.push(Math.sin(turn) * off, height(turn, k) - 0.02 * far * (k === 0 ? 1 : 0), Math.cos(turn) * off);
+      if (k === rows) continue;
+      const a = k * around + i;
+      const b = k * around + ((i + 1) % around);
+      index.push(a, b, a + around, b, b + around, a + around);
     }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const normal = g.attributes.normal;
+  const slope: number[] = [];
+  const n = new THREE.Vector3();
+  const left = new THREE.Vector3();
+  for (let i = 0; i < normal.count; i++) {
+    const [x, y, z] = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+    n.fromBufferAttribute(normal, i);
+    if (n.y < 0) n.negate();
+    // Which side is left, seen from the middle
+    left.set(z, 0, -x).normalize();
+    // Snow keeps to the gentler slopes, and slides off the steep ones
+    slope.push(0.5 + 0.9 * n.dot(left), wild ? y / rise + (n.y - 0.67) * 0.6 : 0);
+  }
   g.setAttribute("aSlope", new THREE.Float32BufferAttribute(slope, 2));
   return g;
 }

@@ -25,22 +25,22 @@ const DAY_TONES = {
     "241a12 4b3524 82603e b1885a d2ae7a ead0a0 faeed0", // Midday
     "24160e 4e2f1c 86532d b67a40 d59d58 ebc27f fae3b2", // Late afternoon
     "150e0b 2b1a14 4a2c1f 6c3f2a 9a6340 cc9a68 f0d2a0", // Dusk
-    "0a0d12 141a22 222e3a 384a58 667882 dea45c ffe2a2", // Night
+    "0c1118 18212c 283747 41566a 73899a cf9f66 fbe0a8", // Night
   ],
   plant: [
     "14231f 20403a 345c52 55796a 82977f b0b795 dcdab4", // Dawn
     "15261f 23473f 3a6659 5d8573 8ba38a b9c29f e2e1bf", // Midday
     "17231c 2b4036 4a5b45 747551 a59361 d0b47a efd9a3", // Late afternoon
     "0e1412 1a2824 2b3b33 475042 77664a b48a58 eabf80", // Dusk
-    "080d10 101c20 1a3034 2b4a4d 50706f 8aa294 ffe2a2", // Night
+    "0a1417 12272b 1e3f45 34605f 5a8780 93b39c ffe2a2", // Night
   ],
   // Without a row of its own, snow in daylight takes the colour of sand
   snow: [
-    "2c4450 4b6a72 7c9a9c a9bfbb cfd9cf ebe9da fbf5e6", // Dawn
-    "28495c 4a7186 7fa5b3 a3c4cc c6dadb dfeae7 f3f6ef", // Midday
-    "2b4654 4f7178 86a3a0 b3c4b8 d9dcc6 f1e6c6 fdf1d0", // Late afternoon
-    "17222c 2a3b49 465a68 667680 8b9595 b9ae9c e8cb9f", // Dusk
-    "0c1219 1a2632 2f4353 536b7c 8298a3 dcb27a ffe6b0", // Night
+    "2a4562 4a6d8a 7a9db4 a5c0cb cbd9da ebeadb fdf3dc", // Dawn
+    "28496a 4b7698 7eaac4 a6cad9 c9dfe5 e2edec f7f9f4", // Midday
+    "2a4766 4b7090 7ea2b8 abc3ca d3dad2 f0e7cb fdf1d0", // Late afternoon
+    "14243c 233d5d 385d84 577fa2 86a8be c3d0cc f3dba6", // Dusk
+    "0b1628 172e4a 2b4d70 4a7497 7ba3c0 dcb27a ffe6b0", // Night
   ],
   // Sky, water, distance and fog
   air: [
@@ -48,7 +48,7 @@ const DAY_TONES = {
     "1f5a72 3b7d96 5f9db0 82b6c0 a6cbcb d1e0d2 f6f1dc", // Midday
     "24566a 3a7588 5f979f 8bb1aa afc2ac ecd394 fce6b0", // Late afternoon
     "17222c 24394a 3f5964 6c7a78 b98457 e6a24e f9d07c", // Dusk
-    "070c14 0c1a26 142f3a 1f4c52 347a70 78b893 dcedbe", // Night
+    "0a1522 11283b 1b4154 2b626c 489083 8cc8a0 e4f2c6", // Night
   ],
 };
 
@@ -57,9 +57,14 @@ const steps = (row: string) => row.split(" ").map((h) => new THREE.Vector3(...[0
 /** Sky tones under a closed grey sky and in a thunderstorm, as they look at midday. The last one is kept for lightning. */
 const GREY_AIR = steps("2b3a42 4a5d66 6b7f86 8b9c9f a9b6b5 c6cdc6 e4e3d6");
 const STORM_AIR = steps("141c24 222e38 34434e 495a65 61737c 80908f f6f0d6");
+/** The same two after dark. Dimmed daylight would only be grey: what is left of the light at night is blue. */
+const GREY_NIGHT = steps("0b1626 12253a 1b3850 2a5068 437186 7ba0aa c4dccf");
+const STORM_NIGHT = steps("08101f 0e1b30 162b44 223f5a 355a74 668a9a f6f0d6");
+/** The air at dusk over snow. White ground throws the blue of the sky back up, and only the last light stays warm. */
+const BLUE_HOUR = steps("131f36 213858 365b80 5f86a6 a9977f e6b070 f9d695");
 /** How bright those are at each time of day. */
-const GREY_LIGHT = [0.97, 1, 0.92, 0.6, 0.32];
-const STORM_LIGHT = [0.95, 1, 0.9, 0.72, 0.55];
+const GREY_LIGHT = [0.97, 1, 0.92, 0.6, 0.47];
+const STORM_LIGHT = [0.95, 1, 0.9, 0.72, 0.68];
 
 /** Background tones for a point in the day, eased from one time to the next. */
 export function createTones() {
@@ -69,14 +74,15 @@ export function createTones() {
   const air = DAY_TONES.air.map(steps);
   const cloudy = new THREE.Vector3();
   const stormy = new THREE.Vector3();
+  const dark = new THREE.Vector3();
   const out = { land: steps(DAY_TONES.land[0]), built: steps(DAY_TONES.land[0]), plant: steps(DAY_TONES.plant[0]), snow: steps(DAY_TONES.snow[0]), air: steps(DAY_TONES.air[0]) };
   return {
     ...out,
     /**
      * `settled` is how much snow lies on open ground, which is not the same as how much is falling, and `leaves`
-     * how much lies on plants. The big scene draws most of its snow itself and only needs a little of this.
+     * how much lies on plants, and `afar` how much on what is far off. The big scene draws most of its snow itself and only needs a little of this.
      */
-    sample(f: number, sky?: Skies, settled = 0, leaves = settled) {
+    sample(f: number, sky?: Skies, settled = 0, leaves = settled, afar = 0) {
       const i = Math.floor(f) % land.length;
       const n = (i + 1) % land.length;
       const t = smoothstep(0.1, 0.9, f - Math.floor(f));
@@ -89,6 +95,11 @@ export function createTones() {
       out.built.forEach((c, k) => c.copy(out.land[k]));
       if (!sky) return;
       const { grey, rain, storm } = sky;
+      const NIGHT = land.length - 1;
+      const night = (i === NIGHT ? 1 - t : 0) + (n === NIGHT ? t : 0);
+      const dusk = (i === NIGHT - 1 ? 1 - t : 0) + (n === NIGHT - 1 ? t : 0);
+      // The green of the night sky is aurora, and goes as soon as cloud covers it
+      const covered = lerp(grey * 0.92, Math.min(1, grey * 1.5), night);
       const greyLight = lerp(GREY_LIGHT[i], GREY_LIGHT[n], t);
       const stormLight = lerp(STORM_LIGHT[i], STORM_LIGHT[n], t);
       for (let k = 0; k < TONES; k++) {
@@ -96,15 +107,23 @@ export function createTones() {
         const own = k === TONES - 1 ? storm : 0;
         cloudy.copy(GREY_AIR[k]).multiplyScalar(greyLight);
         stormy.copy(STORM_AIR[k]).multiplyScalar(lerp(stormLight, 1, own));
-        out.air[k].lerp(cloudy.lerp(stormy, storm), grey * 0.92);
+        cloudy.lerp(stormy, storm);
+        dark.copy(GREY_NIGHT[k]).lerp(STORM_NIGHT[k], storm);
+        cloudy.lerp(dark, night);
+        out.air[k].lerp(cloudy, covered);
+        out.air[k].lerp(BLUE_HOUR[k], afar * dusk * (1 - storm * 0.7) * (k > 3 ? 1 - covered : 0.85));
         // Snow lies on open ground, and on the lit side of plants
         out.land[k].lerp(out.snow[k], settled);
         out.plant[k].lerp(out.snow[k], leaves * [0, 0, 0, 0.12, 0.6, 0.9, 1][k]);
         // Less colour under cloud, and darker when wet
-        const dull = grey * 0.34;
-        const wet = 1 - 0.08 * grey - 0.14 * rain - 0.2 * storm;
+        // After dark only lamplight reaches the two brightest tones, and the weather does not dim it
+        const by = k >= TONES - 2 ? 1 - 0.85 * night : 1;
+        // Far off, white slopes have the colour of snow as well, or they would be cream
+        if (k >= 4) out.air[k].lerp(out.snow[k], afar * 0.75 * (1 - night) * (1 - storm));
+        const wet = 1 - (0.08 * grey + 0.14 * rain + 0.2 * storm * (1 - 0.7 * night)) * by;
         for (const row of [out.land, out.built, out.plant, out.snow]) {
           const c = row[k];
+          const dull = grey * lerp(row === out.snow ? 0.16 : 0.34, 0.08, night) * by;
           const l = c.x * 0.3 + c.y * 0.59 + c.z * 0.11;
           c.set(lerp(c.x, l * 0.94, dull) * wet, lerp(c.y, l, dull) * wet, lerp(c.z, l * 1.08, dull) * wet);
         }
@@ -125,6 +144,16 @@ export const PALETTE = [
   "#0e5a47", "#1f7c66", "#43a58a",
   "#5a3522", "#7f4e31", "#94593a", "#a86a47", "#c98a63", "#e0ae84",
   "#8d8676", "#bdb5a0", "#e0d8c2", "#f7f1df", "#fffdf6",
+];
+
+/**
+ * For the dock and the bridge alone: wood, and the grey of the ironwork. With nothing else to choose from, no light can
+ * turn the boards green or red.
+ */
+export const PALETTE_WOOD = [
+  "#0d0c0c", "#1a1511", "#271d15", "#36281b", "#483523",
+  "#5f4a2d", "#70502f", "#86693f", "#956c40", "#a98a58", "#b98a58", "#c7aa75", "#d4a873", "#dcc48e", "#ead9ae",
+  "#1b2027", "#3a3e4a", "#565b68", "#7a7f8c", "#9ea3ae",
 ];
 
 export const PALETTE_SIZE = 48;

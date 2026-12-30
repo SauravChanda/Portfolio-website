@@ -9,9 +9,9 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
  */
 
 /** The picture in art pixels, and where the first and last stops sit in it. */
-const WIDTH = 190;
-const FIRST = 19;
-const LAST = 171;
+const WIDTH = 210;
+const FIRST = 15;
+const LAST = 195;
 /** Half the sun. */
 const R = 3.5;
 
@@ -58,7 +58,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
   return (
     <nav
       aria-label="Stops on the walk"
-      className={`route fixed bottom-3 left-1/2 z-30 -translate-x-1/2 transition-opacity duration-300 sm:bottom-4 ${
+      className={`route fixed bottom-3 z-30 -translate-x-1/2 transition-opacity duration-300 sm:bottom-4 ${
         hidden ? "pointer-events-none opacity-0" : ""
       }`}
     >
@@ -67,7 +67,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
         <div ref={litRef} className="absolute inset-0">
           <div className={`${layer} route-view bg-[image:var(--art-strip-sky)]`} />
           <span ref={sunRef} className={`pixel-art absolute left-0 top-0 bg-[image:var(--art-sun)] h-[calc(var(--px)*7)] w-[calc(var(--px)*7)] ${sunUp ? "" : "invisible"}`} />
-          <div className={`${layer} route-view bg-[image:var(--art-strip-land)] [[data-weather=snow]_&]:bg-[image:var(--art-strip-snow)]`} />
+          <div className={`${layer} route-view bg-[image:var(--art-strip-land)] [[data-ground=snow]_&]:bg-[image:var(--art-strip-snow)]`} />
         </div>
       </div>
       <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${stops.length}, 1fr)` }}>
@@ -85,7 +85,8 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
               i === active ? "text-gold" : "text-stencil"
             }`}
           >
-            {stop.label}
+            {/* On a phone there is only room for the name of the stop you are at */}
+            <span className={`whitespace-nowrap ${i === active ? "" : "max-[719px]:opacity-0"}`}>{stop.label}</span>
           </button>
         ))}
       </div>
@@ -93,7 +94,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
         ref={sunButtonRef}
         type="button"
         onClick={onSun}
-        title="Change the time of day"
+        data-says="Change the time of day"
         aria-label="Change the time of day"
         className="absolute top-0 h-[calc(var(--px)*12)] w-9 -translate-x-1/2 focus-visible:-outline-offset-4"
       />

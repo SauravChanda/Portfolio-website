@@ -1,3 +1,4 @@
+import { STOP } from "@/lib/world/journey";
 import * as THREE from "three";
 import { paintTexture } from "@/lib/mech/pixel-textures";
 import { drawText, hash2, lerp, onSteps, popIn, screenCanvas, smoothstep } from "@/lib/world/kit";
@@ -289,7 +290,7 @@ export function createArms(mats: ArmMaterials, calm = false): Arms {
   box(card, [0.02, 0.57, 0.47], bone);
 
   // Robots: a pencil as long as an arm
-  const pencil = hold(3, right.parts.claw, [0, 0, GRIP]);
+  const pencil = hold(STOP.robots, right.parts.claw, [0, 0, GRIP]);
   const stick = (r0: number, r1: number, long: number, z: number, mat: THREE.Material) => {
     const m = new THREE.Mesh(keep(new THREE.CylinderGeometry(r0, r1, long, 6)), mat);
     m.rotation.x = Math.PI / 2;
@@ -303,11 +304,11 @@ export function createArms(mats: ArmMaterials, calm = false): Arms {
   stick(0.07, 0.07, 0.12, -0.47, shell);
 
   // MCP: a plug to connect with, and a coffee in the other hand
-  const plug = hold(4, left.parts.claw, [0, 0, GRIP + 0.12]);
+  const plug = hold(STOP.mcp, left.parts.claw, [0, 0, GRIP + 0.12]);
   box(plug, [0.24, 0.24, 0.26], bone, [0, 0, 0.08]);
   box(plug, [0.27, 0.27, 0.06], shell, [0, 0, 0.2]);
   ([-1, 1] as const).forEach((s) => box(plug, [0.05, 0.05, 0.16], mats.steel, [s * 0.065, 0, 0.3]));
-  const mug = hold(4, right.parts.claw, [0, 0.06, GRIP + 0.33]);
+  const mug = hold(STOP.mcp, right.parts.claw, [0, 0.06, GRIP + 0.33]);
   const cup = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.18, 0.16, 0.36, 8)), teal);
   const coffee = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.14, 0.14, 0.02, 8)), dark);
   coffee.position.y = 0.176;
@@ -426,9 +427,19 @@ export function createArms(mats: ArmMaterials, calm = false): Arms {
         arms.forEach((a) =>
           set(a, [0.74 + fling * 0.08, 0.02 + bob * 0.12 - dip * 0.4 + fling * 0.62, 1.04], [-0.42 + fling * 0.5, 0.05 + fling * 0.8, 1], 0.1, 0.34 + fling * 0.35)
         );
-      } else if (stop === 3) {
+      } else if (stop === STOP.robots) {
         set(right, [0.5, 0.1 + sway, 1.2], [-0.1, -0.3, 1], 0, 0.14);
         set(left, [0.56, 0.0 - sway, 1.14], [0, -0.2, 1], 0.4, 0.1);
+      } else if (stop === STOP.specc) {
+        // One claw over the button, and the other points along the pipes while the water runs
+        const runs = smoothstep(0.4, 0.8, since) * (1 - smoothstep(5.6, 6.4, since));
+        set(right, [0.5, 0.05 + sway, 1.16], [-0.05, -0.35, 1], 0, 0.05);
+        set(left, [0.86, 0.02 + Math.sin(t * 1.1) * 0.05 + runs * 0.34, 0.98], [-0.3, 0.2 + runs * 0.3, 1], runs * 0.3, 0.12 + runs * 0.1);
+      } else if (stop === STOP.clinic) {
+        // A hand on the cord, and a wave for whoever comes down
+        const greet = smoothstep(1.2, 1.6, since) * (1 - smoothstep(3.4, 3.9, since));
+        set(right, [0.5, 0.36 + sway, 1.1], [0, 0.3, 1], 0, 0.2);
+        set(left, [lerp(0.64, 0.86, greet), lerp(0.02, 0.62, greet) + greet * Math.sin(t * 9) * 0.06, lerp(1.06, 0.8, greet)], [lerp(0, 0.25, greet), lerp(0.05, 0.9, greet), 1], greet * Math.sin(t * 9) * 0.35, 0.2 + greet * 0.4);
       } else {
         // The coffee goes down while the answer is being typed
         const sip = smoothstep(1.8, 2.2, since) * (1 - smoothstep(3.8, 4.3, since));
@@ -489,7 +500,7 @@ export function createArms(mats: ArmMaterials, calm = false): Arms {
         h.obj.visible = size > 0.01;
         h.obj.scale.setScalar(Math.max(0.001, size));
       });
-      const wired = stop === 4 && shown > 0.05;
+      const wired = stop === STOP.mcp && shown > 0.05;
       goal.copy(left.dir).normalize().multiplyScalar(GRIP * CLAW * 0.8).add(left.at);
       cable.forEach((c, i) => {
         c.visible = wired;

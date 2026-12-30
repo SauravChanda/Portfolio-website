@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { setPlace } from "@/lib/world/clock";
+import { setPlace, wintry } from "@/lib/world/clock";
 import { CLEAR, lookAt, USUAL, WEATHERS, type Skies, type Weather } from "@/lib/world/weather";
 
 /**
@@ -13,6 +13,8 @@ export interface Report {
   /** With its unit, in what the visitor is used to. */
   temperature: string;
   skies: Skies;
+  /** Snow on the ground, as in "34 cm", or nothing if there is none. */
+  cover: string | null;
   /** From the lightest of its kind, 0, to the heaviest, 1. */
   strength: number;
 }
@@ -22,18 +24,20 @@ type Status = "unasked" | "asking" | "live" | "refused" | "blocked" | "failed";
 
 interface State {
   status: Status;
+  /** Whose weather the report is: a place that was looked up, or where the visitor is. */
+  where: { name: string; mine: boolean } | null;
   report: Report | null;
   /** Weather chosen in the panel, until the page is reloaded. It goes before the real one. */
-  picked: { kind: Weather; strength: number } | null;
+  picked: { kind: Weather; strength: number; ground: number } | null;
 }
 
 const REFRESH = 15 * 60_000;
 const ANSWER = "weather-answer";
 
-let state: State = { status: "unasked", report: null, picked: null };
+let state: State = { status: "unasked", where: null, report: null, picked: null };
 const none = state;
 const listeners = new Set<() => void>();
-let place: { latitude: string; longitude: string } | null = null;
+let place: { latitude: string; longitude: string; mine: boolean } | null = null;
 let fetchedAt = 0;
 
 function set(next: Partial<State>) {
@@ -42,6 +46,8 @@ function set(next: Partial<State>) {
   // Read by the styles: a storm needs the light text of the evening at any hour. A few clouds change nothing
   const kind = skiesNow().grey < 0.35 ? "clear" : weatherKind();
   if (root.dataset.weather !== kind) root.dataset.weather = kind;
+  const ground = skiesNow().ground > 0.5 ? "snow" : "bare";
+  if (root.dataset.ground !== ground) root.dataset.ground = ground;
   listeners.forEach((f) => f());
 }
 
@@ -52,13 +58,34 @@ const subscribe = (f: () => void) => {
 export const useWeather = () => useSyncExternalStore(subscribe, () => state, () => none);
 
 /** What the world shows now. Without a location or a choice it is the clear sky it always had. */
-export const skiesNow = (): Skies => (state.picked ? lookAt(state.picked.kind, state.picked.strength) : (state.report?.skies ?? CLEAR));
+export const skiesNow = (): Skies => {
+  if (state.picked) return { ...lookAt(state.picked.kind, state.picked.strength), ground: state.picked.ground };
+  return state.report?.skies ?? { ...CLEAR, ground: snowExpected() };
+};
+/** As long as we don't know the real weather, the season and the time zone say whether there is snow on the ground. */
+let expected: number | null = null;
+function snowExpected() {
+  if (typeof window === "undefined") return 0;
+  if (expected === null) {
+    // Adding ?ground=snow to the address lays some, and ?ground=bare takes it away, to try things out
+    const asked = new URLSearchParams(window.location.search).get("ground");
+    expected = asked === "snow" || (asked !== "bare" && wintry()) ? 1 : 0;
+  }
+  return expected;
+}
 export const weatherKind = (): Weather => state.picked?.kind ?? state.report?.kind ?? "clear";
 export const weatherStrength = () => state.picked?.strength ?? state.report?.strength ?? 0;
 
-/** Shows other weather than the real one. Without a location, the clear sky is not a choice but where we started. */
-export const pickWeather = (kind: Weather, strength = USUAL) =>
-  set({ picked: kind === "clear" && !state.report ? null : { kind, strength: kind === "clear" ? 0 : strength } });
+/**
+ * Shows other weather than the real one. Snow that has fallen stays when it stops snowing, and rain melts it. Without a
+ * location, the clear sky over bare ground is not a choice but where we started.
+ */
+export function pickWeather(kind: Weather, strength = USUAL) {
+  const amount = kind === "clear" ? 0 : strength;
+  const ground = kind === "snow" ? lookAt(kind, amount).ground : kind === "rain" || kind === "storm" ? 0 : skiesNow().ground;
+  const usual = kind === "clear" && !state.report && ground === snowExpected();
+  set({ picked: usual ? null : { kind, strength: amount, ground } });
+}
 
 /** Back to the visitor's own weather, or to the clear sky when we don't know it. */
 export const unpickWeather = () => set({ picked: null });
@@ -90,7 +117,7 @@ const CODES: Record<number, [string, Weather, number]> = {
   95: ["Thunderstorm", "storm", 0.8], 96: ["Thunderstorm with hail", "storm", 1], 99: ["Thunderstorm with hail", "storm", 1],
 };
 
-export function readWeather(code: number, cover: number, wind: number): Omit<Report, "temperature"> {
+export function readWeather(code: number, cover: number, wind: number): Omit<Report, "temperature" | "cover"> {
   const breeze = Math.min(1, Math.max(0.08, wind / 55));
   const found = CODES[code];
   if (!found) {
@@ -107,28 +134,69 @@ export function readWeather(code: number, cover: number, wind: number): Omit<Rep
   return { kind, name, strength, skies: { ...lookAt(kind, strength), wind: kind === "storm" ? Math.max(0.5, breeze) : breeze } };
 }
 
-async function fetchWeather(): Promise<boolean> {
-  if (!place) return false;
+/** Gets the weather for `at`, and makes it the place the world is in. Whoever asks last is the one who gets it. */
+let turn = 0;
+async function fetchWeather(at = place, name?: string): Promise<boolean> {
+  if (!at) return false;
+  const mine = ++turn;
   try {
-    const query = new URLSearchParams({ ...place, current: "temperature_2m,weather_code,cloud_cover,wind_speed_10m" });
+    const { latitude, longitude } = at;
+    const query = new URLSearchParams({ latitude, longitude, current: "temperature_2m,weather_code,cloud_cover,wind_speed_10m", hourly: "snow_depth", forecast_hours: "1", timezone: "auto" });
     const answer = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { signal: AbortSignal.timeout(12_000) });
     if (!answer.ok) throw new Error(String(answer.status));
-    const { current } = await answer.json();
+    const { current, hourly, utc_offset_seconds: offset } = await answer.json();
     if (typeof current?.weather_code !== "number") throw new Error("no weather in the answer");
+    if (mine !== turn) return false;
+    place = at;
+    // Elsewhere it has the time of day it is there
+    setPlace(Number(latitude), Number(longitude), at.mine || typeof offset !== "number" ? null : offset / 60);
     const fahrenheit = /-(US|LR|BS|BZ|KY|PW)$/i.test(navigator.language);
     const t = Math.round(fahrenheit ? current.temperature_2m * 1.8 + 32 : current.temperature_2m);
     fetchedAt = Date.now();
+    const seen = readWeather(current.weather_code, current.cloud_cover ?? 0, current.wind_speed_10m ?? 10);
+    // In metres. A dusting leaves patches, and from four centimetres on the ground is white. Not every place has a figure,
+    // and then the season decides
+    const depth: unknown = hourly?.snow_depth?.[0];
+    const known = typeof depth === "number";
+    const lies = !known ? (wintry() && current.temperature_2m < 1 ? 1 : 0) : depth < 0.005 ? 0 : Math.min(1, 0.3 + depth / 0.057);
+    const cover = known && depth >= 0.005 ? (fahrenheit ? `${Math.max(1, Math.round(depth * 39.37))}\u00a0in` : `${Math.max(1, Math.round(depth * 100))}\u00a0cm`) : null;
+    seen.skies = { ...seen.skies, ground: Math.max(seen.skies.ground, lies) };
     set({
       status: "live",
-      report: { ...readWeather(current.weather_code, current.cloud_cover ?? 0, current.wind_speed_10m ?? 10), temperature: `${t || 0}°${fahrenheit ? "F" : "C"}` },
+      ...(name === undefined ? {} : { where: { name, mine: at.mine }, picked: null }),
+      report: { ...seen, cover, temperature: `${String(t || 0).replace("-", "\u2212")}°${fahrenheit ? "F" : "C"}` },
     });
     return true;
   } catch {
     // Weather that was right a while ago is better than none
-    if (!state.report) set({ status: "failed" });
+    if (mine === turn && !state.report) set({ status: "failed" });
     return false;
   }
 }
+
+/** Somewhere to look up the weather of. */
+export interface Place {
+  id: number;
+  name: string;
+  /** What tells it from others of the same name. */
+  region: string;
+  latitude: number;
+  longitude: number;
+}
+
+/** Places whose name begins like this, the best known first. */
+export async function findPlaces(name: string, signal: AbortSignal): Promise<Place[]> {
+  const answer = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name, count: "5", language: "en" })}`, { signal });
+  if (!answer.ok) throw new Error(String(answer.status));
+  const found: { id: number; name: string; country?: string; admin1?: string; latitude: number; longitude: number }[] = (await answer.json()).results ?? [];
+  return found.map((p) => {
+    const twins = found.filter((q) => q.name === p.name && q.country === p.country).length > 1;
+    return { id: p.id, name: p.name, region: (twins && p.admin1) || p.country || p.admin1 || "", latitude: p.latitude, longitude: p.longitude };
+  });
+}
+
+/** Takes the world to another place: its weather, its daylight and the hour it is there. */
+export const goTo = (p: Place) => fetchWeather({ latitude: p.latitude.toFixed(1), longitude: p.longitude.toFixed(1), mine: false }, p.name);
 
 /** Asks the browser for the location, which shows its own question the first time, then gets the weather. */
 export function shareLocation(): Promise<boolean> {
@@ -138,10 +206,13 @@ export function shareLocation(): Promise<boolean> {
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         remember("yes");
-        place = { latitude: coords.latitude.toFixed(1), longitude: coords.longitude.toFixed(1) };
+        const here = { latitude: coords.latitude.toFixed(1), longitude: coords.longitude.toFixed(1), mine: true };
         // Sunrise and sunset follow from the same rough position, without asking anybody
-        setPlace(Number(place.latitude), Number(place.longitude));
-        void fetchWeather().then(done);
+        if (!state.report) setPlace(Number(here.latitude), Number(here.longitude));
+        void fetchWeather(here, "Here").then((ok) => {
+          if (state.status === "asking") set({ status: state.report ? "live" : "failed" });
+          done(ok);
+        });
       },
       async (error) => {
         const no = error.code === error.PERMISSION_DENIED;
@@ -176,9 +247,10 @@ export async function startWeather(): Promise<boolean> {
   // Adding ?weather=storm to the address shows that weather, to try things out
   const asked = new URLSearchParams(window.location.search).get("weather") as Weather;
   if (WEATHERS.includes(asked)) pickWeather(asked);
+  else set({});
   const allowed = await permission();
   if (allowed === "denied") {
-    set({ status: "blocked" });
+    if (!state.report) set({ status: "blocked" });
     return false;
   }
   if (remembered() === "yes" && allowed === "granted") {

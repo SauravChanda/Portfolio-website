@@ -13,6 +13,9 @@ export function smoothstep(a: number, b: number, x: number) {
 }
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** Eases towards 1 while something is wanted, and back to 0 after. */
+export const ease = (now: number, want: boolean, dt: number, speed = 9) => now + ((want ? 1 : 0) - now) * Math.min(1, dt * speed);
+
 /** Time that moves in steps, about nine a second, the way pixel animation is drawn. */
 export const onSteps = (elapsed: number, perSecond = 9) => Math.floor(elapsed * perSecond) / perSecond;
 

@@ -460,7 +460,8 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     if (!dial) return;
     let from: [number, number] | null = null;
     const down = (e: PointerEvent) => {
-      const inside = e.target instanceof Element && e.target.closest(".time-panel, [data-dial]");
+      // By the way it came, since what was touched may be gone by now
+      const inside = e.composedPath().some((n) => n instanceof Element && n.matches(".time-panel, [data-dial]"));
       from = e.isPrimary && !inside ? [e.clientX, e.clientY] : null;
     };
     const up = (e: PointerEvent) => {

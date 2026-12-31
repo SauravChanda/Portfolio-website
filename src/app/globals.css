@@ -320,6 +320,106 @@
       line-height: 1.34;
     }
   }
+  /* The flat scene hangs from its horizon. While loading that is higher up, to have room for the words below */
+  .scene-box {
+    --horizon: 56%;
+  }
+  .loader-box {
+    --horizon: 49%;
+    --sun-up: -276px;
+    @variant phone {
+      --horizon: 43%;
+      --sun-up: -205px;
+    }
+    @variant flat {
+      --horizon: 33%;
+      --sun-up: -104px;
+    }
+  }
+  /* Under the progress bar: how the site is best seen, and the way in */
+  .welcome {
+    position: absolute;
+    top: 118px;
+    left: 50%;
+    display: flex;
+    width: min(100vw - 40px, 460px);
+    translate: -50% 0;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    text-align: center;
+    color: var(--caption);
+    h2 {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      font-family: var(--font-sign);
+      font-size: 38px;
+      font-stretch: 75%;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+    h2 svg {
+      margin-top: -5px;
+    }
+    p {
+      margin-top: 8px;
+      font-size: 17px;
+      font-weight: 500;
+      line-height: 1.4;
+      text-wrap: balance;
+    }
+    button {
+      display: flex;
+      height: 52px;
+      align-items: center;
+      gap: 12px;
+      padding-inline: 28px;
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1;
+      transition: opacity 0.25s;
+    }
+    button:disabled {
+      visibility: hidden;
+      opacity: 0;
+    }
+    @variant phone {
+      top: 90px;
+      gap: 16px;
+      h2 {
+        font-size: 32px;
+      }
+      p {
+        margin-top: 5px;
+        font-size: 16px;
+        line-height: 1.35;
+      }
+    }
+    @variant flat {
+      top: 92px;
+      width: min(100vw - 40px, 620px);
+      flex-direction: row;
+      justify-content: space-between;
+      gap: 24px;
+      text-align: left;
+      h2 {
+        justify-content: flex-start;
+        font-size: 24px;
+      }
+      p {
+        margin-top: 2px;
+        font-size: 14px;
+      }
+      button {
+        height: 46px;
+        flex-shrink: 0;
+      }
+    }
+  }
   /* Under its button in the menu. On phones, where the headline is there, above the route bar */
   .time-panel {
     width: 237px;
@@ -741,6 +841,19 @@
     @variant flat {
       padding-top: calc(10px + env(safe-area-inset-top)) !important;
       z-index: 27 !important;
+    }
+  }
+  /* As the progress bar it shows on phones too, and there all of it fits */
+  .loader-box .route {
+    @variant phone {
+      --px: 1.5px;
+      display: block;
+      @media (min-resolution: 2.9dppx) {
+        --px: 1.66667px;
+      }
+    }
+    @variant flat {
+      --px: 2px;
     }
   }
   .menu-sheet {

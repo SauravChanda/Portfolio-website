@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { voice } from "@/lib/sound/cues";
 import { softEdges } from "@/lib/world/pixel-renderer";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { lerp, onSteps, smoothstep } from "@/lib/world/kit";
@@ -311,8 +312,9 @@ function lockAt(px: number, py: number, pz: number): [number, boolean] {
 }
 
 type Eyes = "open" | "down" | "shut";
+type Mouth = "smile" | "grin" | "oh";
 /** The head, 24 cubes across and 36 high with its hair, for one face. */
-function headAt(eyes: Eyes, happy: boolean) {
+function headAt(eyes: Eyes, mouth: Mouth) {
   return (x: number, y: number, z: number): Paint | null => {
     const o = beside(x);
     // Middle of the face in cubes: the skull runs from the chin, 2 up, to the crown
@@ -358,7 +360,9 @@ function headAt(eyes: Eyes, happy: boolean) {
       if (row >= 10 && row <= 11 && (o === 3 || o === 6)) return "white";
       return "lens";
     }
-    if (happy) {
+    if (mouth === "oh") {
+      if (row >= 2 && row <= 5 && o <= (row === 2 || row === 5 ? 1 : 2)) return "mouth";
+    } else if (mouth === "grin") {
       if (row === 5 && o <= 3) return "glint";
       if (row === 4 && o <= 3) return "mouth";
       if (row === 3 && o <= 2) return "mouth";
@@ -537,11 +541,11 @@ diffuseColor.rgb *= 0.1;`
   group.add(head);
   const isHair = (p: Paint) => p === "hair" || p === "hairLight";
   const low = HEAD - HEAD_MID;
-  const LOOKS: [Eyes, boolean][] = [["open", false], ["down", false], ["shut", false], ["open", true], ["shut", true]];
+  const LOOKS: [Eyes, Mouth][] = [["open", "smile"], ["down", "smile"], ["shut", "smile"], ["open", "grin"], ["shut", "grin"], ["open", "oh"]];
   // One shape for all of them, painted differently
-  const [mop, ...bare] = melted(28, 34, 28, 6, headAt("open", false), [{ pick: isHair }, ...LOOKS.map(([eyes, happy]) => ({ pick: (p: Paint) => !isHair(p), repaint: headAt(eyes, happy) }))]);
+  const [mop, ...bare] = melted(28, 34, 28, 6, headAt("open", "smile"), [{ pick: isHair }, ...LOOKS.map(([eyes, mouth]) => ({ pick: (p: Paint) => !isHair(p), repaint: headAt(eyes, mouth) }))]);
   add(head, mop, hair, 0, low, 0);
-  const faces = LOOKS.map(([eyes, happy], i) => ({ eyes, happy, mesh: add(head, bare[i], face, 0, low, 0) }));
+  const faces = LOOKS.map(([eyes, mouth], i) => ({ eyes, mouth, mesh: add(head, bare[i], face, 0, low, 0) }));
 
   // Glasses: large heavy black frames with clear glass, standing a little clear of the face
   const glasses = new THREE.Group();
@@ -660,9 +664,15 @@ diffuseColor.rgb *= 0.1;`
       torso.rotation.y = yaw * 0.18;
       // Now and then he blinks
       const shut = beat % 3.7 < 0.16 || (beat % 11.1 > 0.32 && beat % 11.1 < 0.46);
-      const happy = raised > 0.4;
-      const eyes: Eyes = shut ? "shut" : !happy && pitch < -0.16 ? "down" : "open";
-      faces.forEach((f) => (f.mesh.visible = f.eyes === eyes && f.happy === happy));
+      let mouth: Mouth = raised > 0.4 ? "grin" : "smile";
+      let eyes: Eyes = shut ? "shut" : mouth === "smile" && pitch < -0.16 ? "down" : "open";
+      const speaks = voice.level();
+      if (speaks !== null) {
+        // His mouth opens as wide as he is loud, drawn anew twelve times a second like everything about him
+        mouth = speaks > 0.6 ? "grin" : speaks > 0.22 ? "oh" : "smile";
+        eyes = shut && mouth !== "oh" ? "shut" : "open";
+      }
+      faces.forEach((f) => (f.mesh.visible = f.eyes === eyes && f.mouth === mouth));
 
       // A hand on each lever, until there is somebody to wave to
       if (raised < 0.05) waver = yaw < -0.3 ? 1 : -1;

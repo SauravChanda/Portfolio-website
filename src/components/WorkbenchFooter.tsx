@@ -1,5 +1,6 @@
 "use client";
 
+import { VoiceButton } from "@/components/VoiceButton";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { SpiderStampIcon } from "@/components/SpiderStampIcon";
@@ -90,15 +91,9 @@ export function WorkbenchFooter({
               ATI Motors
             </button>
           </Column>
-          <Column title="The walk">
+          <Column title="This site">
             <button type="button" className={LINK} onClick={() => onJumpToAct(0)}>
               Back to the start
-            </button>
-            <button type="button" className={LINK} onClick={() => onJumpToAct(1)}>
-              JboxAI workbench
-            </button>
-            <button type="button" className={LINK} onClick={() => onJumpToAct(5)}>
-              Add a stop to the map
             </button>
             <Link href="/resume" className={LINK}>
               Resume
@@ -134,7 +129,10 @@ export function WorkbenchFooter({
           </Column>
         </div>
 
-        <p className="mt-12 text-sm text-[#a08b71]">© {meta.updatedAt} Saurav Chanda. Thanks for scrolling.</p>
+        <div className="mt-12 flex items-center gap-3">
+          <VoiceButton line="end" className="h-11 w-11" />
+          <p className="text-sm text-[#a08b71]">© {meta.updatedAt} Saurav Chanda. Thanks for walking with me.</p>
+        </div>
       </div>
     </footer>
   );

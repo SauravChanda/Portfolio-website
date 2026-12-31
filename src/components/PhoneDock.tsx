@@ -1,6 +1,8 @@
 "use client";
 
 import { PixelIcon } from "@/components/PixelIcon";
+import { VoiceButton } from "@/components/VoiceButton";
+import type { LineId } from "@/lib/sound/lines";
 
 const ARROW = ["   k   ", "   kk  ", "kkkkkk ", "kkkkkkk", "kkkkkk ", "   kk  ", "   k   "];
 
@@ -9,7 +11,7 @@ function Arrow({ back = false, ink }: { back?: boolean; ink: string }) {
 }
 
 interface PhoneDockProps {
-  stops: { id: string; label: string; more?: { label: string } }[];
+  stops: { id: string; label: string; more?: { label: string }; line?: LineId }[];
   active: number;
   /** One stop on or back. After the last one comes the foot of the page. */
   onGo: (by: 1 | -1) => void;
@@ -18,9 +20,9 @@ interface PhoneDockProps {
   onWeather: (() => void) | null;
 }
 
-/** On phones, under the words: back, more about what is here, and on. */
+/** On phones, under the words: back, more about what is here, the same in his own voice, and on. */
 export function PhoneDock({ stops, active, onGo, onMore, onWeather }: PhoneDockProps) {
-  const more = stops[active].more;
+  const { more, line } = stops[active];
   const step = "plate plate-dark flex h-[50px] w-[50px] shrink-0 items-center justify-center flat:h-11";
   return (
     <div className="dock">
@@ -42,6 +44,7 @@ export function PhoneDock({ stops, active, onGo, onMore, onWeather }: PhoneDockP
         {active > 0 ? more?.label : "Start walking"}
         {active === 0 && <Arrow ink="#fffdf0" />}
       </button>
+      {line && <VoiceButton line={line} className="h-[50px] w-[50px] flat:h-11" />}
       {active > 0 && (
         <button
           type="button"

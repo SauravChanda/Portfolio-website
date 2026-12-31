@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PixelIcon } from "@/components/PixelIcon";
 
 interface WorkbenchPreloaderProps {
   ready: boolean;
+  /** The visitor has pressed the button, or did so earlier in this visit. */
+  entered: boolean;
+  onEnter: (press: Event) => void;
   /** The sun on the route bar, or null while the bar is hidden. */
   sunTarget: () => HTMLElement | null;
   /** Called when the sun has reached the bar. */
@@ -16,14 +20,19 @@ const SUN = 21;
 /** Shortest time on screen, in ms since the page was opened, so it never just flickers past. */
 const MIN_SHOWN = 1300;
 const FLIGHT = 820;
+const SPEAKER = ["   k   k ", "  kk k  k", "kkkk  k k", "kkkk  k k", "kkkk  k k", "  kk k  k", "   k   k "];
+const ARROW = ["   k   ", "   kk  ", "kkkkkk ", "kkkkkkk", "kkkkkk ", "   kk  ", "   k   "];
 
 /**
  * While the 3D world loads, the bar from the bottom of the page fills up as a progress bar, in front of a small flat
- * version of the first scene at the visitor's own time of day. Then the scene dissolves into the real one, and the sun
- * drops down to the route bar to mark the way.
+ * version of the first scene at the visitor's own time of day. Below it stands how the site is best seen, and once
+ * everything is there, a button to go in with: a browser lets no page make a sound before a press. Then the scene
+ * dissolves into the real one, and the sun drops down to the route bar to mark the way.
  */
-export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPreloaderProps) {
-  const [stage, setStage] = useState<"loading" | "leaving" | "done">("loading");
+export function WorkbenchPreloader({ ready, entered, onEnter, sunTarget, onLanded }: WorkbenchPreloaderProps) {
+  const [stage, setStage] = useState<"loading" | "waiting" | "leaving" | "done">("loading");
+  /** Back from another page of the site: it opens by itself then. */
+  const [wasIn] = useState(entered);
   const across = useRef<HTMLDivElement | null>(null);
   const down = useRef<HTMLDivElement | null>(null);
   const filled = useRef<HTMLDivElement | null>(null);
@@ -32,6 +41,13 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
   sunTargetRef.current = sunTarget;
   const onLandedRef = useRef(onLanded);
   onLandedRef.current = onLanded;
+
+  const letIn = useRef<(() => void) | null>(null);
+  const enteredRef = useRef(entered);
+  useEffect(() => {
+    enteredRef.current = entered;
+    if (entered) letIn.current?.();
+  }, [entered]);
 
   useEffect(() => {
     if (!ready) return;
@@ -53,6 +69,11 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
         });
         await Promise.all(run);
         await wait(140);
+        if (stop) return;
+      }
+      if (!enteredRef.current) {
+        setStage("waiting");
+        await new Promise<void>((r) => (letIn.current = r));
         if (stop) return;
       }
       setStage("leaving");
@@ -96,7 +117,7 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
       <div className={`absolute inset-0 bg-(--loader-sky) transition-opacity duration-500 ease-out ${leaving ? "opacity-0" : ""}`}>
         <FlatScene />
         <div className="scene-window">
-          <div className="absolute inset-x-0 top-[56%]">
+          <div className="absolute inset-x-0 top-(--horizon)">
             <div role="status" className="route absolute left-1/2 -translate-x-1/2" style={{ top: 11 * SCALE, paddingBottom: "calc(var(--px) * 2)" }}>
               <div aria-hidden="true" className="relative h-[calc(var(--px)*18)] overflow-hidden">
                 <div className="pixel-art absolute inset-0 bg-[image:var(--art-ahead)]" />
@@ -110,18 +131,34 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
                 </div>
               </div>
               {/* Only for people who have the page read to them */}
-              <span className="sr-only">Loading</span>
+              <span className="sr-only">{stage === "loading" ? "Loading" : "Ready"}</span>
             </div>
+            {!wasIn && (
+              <div className="welcome">
+                <div>
+                  <h2>
+                    <PixelIcon art={SPEAKER} ink={{ k: "currentColor" }} />
+                    Best with the sound on
+                  </h2>
+                  <p className="phone:hidden">You're about to walk through my work. It's made for a big screen like this one.</p>
+                  <p className="hidden phone:block">You're about to walk through my work. It's even better on a laptop or desktop.</p>
+                </div>
+                <button type="button" onClick={(e) => onEnter(e.nativeEvent)} disabled={stage !== "waiting"} className="plate plate-orange">
+                  Let's go
+                  <PixelIcon art={ARROW} ink={{ k: "#fffdf0" }} px={2} />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      <div className="scene-window">
-        <div className="absolute inset-x-0 top-[56%]">
+      <div className="scene-window pointer-events-none">
+        <div className="absolute inset-x-0 top-(--horizon)">
           <div
             ref={across}
             className="absolute left-[calc(50%+76px)]"
-            style={{ width: SUN * SCALE, height: SUN * SCALE, top: -92 * SCALE }}
+            style={{ width: SUN * SCALE, height: SUN * SCALE, top: "var(--sun-up)" }}
           >
             <div ref={down} className="pixel-art h-full w-full bg-[image:var(--art-sunrise)] will-change-transform" />
           </div>
@@ -136,7 +173,7 @@ export function FlatScene() {
   return (
     // Everything hangs from the horizon, a little below the middle
     <div aria-hidden="true" className="scene-window">
-      <div className="absolute inset-x-0 top-[56%]">
+      <div className="absolute inset-x-0 top-(--horizon)">
         <div className="pixel-art absolute inset-x-0 bottom-0 bg-[image:var(--art-sky)]" style={{ height: 160 * SCALE, backgroundSize: `${8 * SCALE}px auto` }} />
         <Strip art="hills" height={48} top={-44} />
         <div className="absolute inset-x-0 h-[100vh] bg-(--loader-ground)" style={{ top: 38 * SCALE }} />

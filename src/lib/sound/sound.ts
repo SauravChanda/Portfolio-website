@@ -5,13 +5,14 @@ import { buildEffects } from "@/lib/sound/effects";
 import { buildMusic } from "@/lib/sound/music";
 import { buildOutdoors } from "@/lib/sound/outdoors";
 import { buildScenes } from "@/lib/sound/scenes";
+import { whenSpeaking } from "@/lib/sound/voice";
 import { skiesNow } from "@/lib/weather";
 import { dayNow } from "@/lib/world/clock";
 import { STOP } from "@/lib/world/journey";
 
 /**
- * Sound for the whole site: music, weather and everything that happens. There are no recordings. All of it is played by
- * the browser as it goes along, so it can follow the time of day and the weather.
+ * Sound for the whole site: music, weather and everything that happens. All of it is played by the browser as it goes
+ * along, so it can follow the time of day and the weather. His own voice is a thing apart, see voice.ts.
  *
  * It is on unless the visitor has turned it off here before. Most browsers still keep a page silent until the first
  * click, tap or key. Where one does not, it starts by itself.
@@ -80,6 +81,8 @@ let timer = 0;
 let resting = 0;
 /** The site is on screen: not another page of it, not the plain text version. */
 let here = false;
+/** Nobody has come in through the loading screen yet. Until then all is quiet, also where the browser would allow more. */
+let outside = true;
 let door = 0;
 
 const pump = () => {
@@ -129,7 +132,7 @@ const stopPump = () => {
   timer = 0;
 };
 
-const wanted = () => state.on && here && !document.hidden;
+const wanted = () => state.on && here && !outside && !document.hidden;
 
 /** Asks for the sound, and looks a little later whether it came. */
 const wake = (byHand: boolean) => {
@@ -196,14 +199,22 @@ const settle = (byHand = false) => {
   if (state.playing !== should || state.waiting) set({ playing: should, waiting: false });
 };
 
+/** 1 while he speaks, and everything else makes room for him. */
+let ducked = 0;
 /** Turns the three groups up or down, without a jump. */
 const mixDown = (slow = 0.06) => {
   if (!player) return;
   const { desk } = player;
-  desk.music.volume(volumeOf("music", state.mix.music), slow);
-  desk.air.volume(volumeOf("nature", state.mix.nature), slow);
-  desk.fx.volume(volumeOf("scenes", state.mix.scenes), slow);
+  const room = 1 - 0.6 * ducked;
+  desk.music.volume(volumeOf("music", state.mix.music) * room, slow);
+  desk.air.volume(volumeOf("nature", state.mix.nature) * room, slow);
+  desk.fx.volume(volumeOf("scenes", state.mix.scenes) * room, slow);
 };
+
+whenSpeaking((speaks) => {
+  ducked = speaks ? 1 : 0;
+  mixDown(speaks ? 0.08 : 0.4);
+});
 
 const hear = (what: Cue, how: How) => {
   if (!player || !state.playing) return;
@@ -265,11 +276,16 @@ const insist = () => {
 /** The click or key that brought it to life. */
 let startedBy = -1;
 const firstTouch = (e?: Event) => {
-  if (!state.on || !here || state.playing) return;
+  if (!state.on || !here || outside || state.playing) return;
   if (e) startedBy = e.timeStamp;
   start();
   // The beginning of a touch does not count as one yet, for the browser, and its end does
   settle(e !== undefined && (navigator.userActivation?.isActive ?? true));
+};
+/** For the press on the button of the loading screen: from here on there is sound. */
+export const comeIn = (e: Event) => {
+  outside = false;
+  firstTouch(e);
 };
 const look = () => {
   // Whatever stood still while nobody was looking gets another chance
@@ -357,6 +373,7 @@ export function soundHere() {
   const idle = window.setTimeout(() => {
     if (!state.on) return;
     makeNoise();
+    if (outside) return;
     firstTouch();
     wait = window.setTimeout(() => state.on && !state.playing && set({ waiting: true }), 500);
   }, 2500);

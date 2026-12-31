@@ -63,6 +63,9 @@ export const visitorActed = () => {
 };
 export const visitorsDoing = () => performance.now() - acted < 9000;
 
+/** Filled in by voice.ts: how loud he is right now, 0 to 1, or null while he says nothing. His mouth goes by it. */
+export const voice = { level: (): number | null => null };
+
 /** What is going on right now, for sounds that last as long as it does. The scenes keep it up to date. */
 export const going = {
   /** How much water goes through the hoses, and how much runs out of them, 0 to 1. */

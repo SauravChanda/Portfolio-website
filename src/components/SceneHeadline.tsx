@@ -4,9 +4,9 @@ export const HEADLINES = {
   jboxai: ["JboxAI turns a product", "brief into a working app."],
   agents: ["One coding agent is easy.", "I work on running many."],
   specc: ["Two apps, connected", "without code."],
-  clinic: ["Need a doctor?", "Drop in."],
-  map: ["Before agents,", "I built for robots."],
-  mcp: ["Rather not read?", "Send your AI."],
+  clinic: ["A booking platform", "for doctors in Norway."],
+  map: ["Before agents,", "I built a map editor."],
+  mcp: ["I built this site", "for AI agents too."],
 } as const;
 
 export type Headline = (typeof HEADLINES)[keyof typeof HEADLINES];

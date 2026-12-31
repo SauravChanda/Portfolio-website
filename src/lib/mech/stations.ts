@@ -1372,7 +1372,7 @@ const ANSWERS = [
   ["his work?", "JboxAI: AI", "agents that", "build apps"],
   ["agents?", "Many at once", "in sandboxes", "with memory"],
   ["leads teams?", "Yes. At Ymir", "since 2021"],
-  ["robots?", "Yes. Maps for", "autonomous", "vehicles"],
+  ["vehicles?", "Yes. I built", "their map", "editor"],
   ["say hello?", "sauravchanda9", "@gmail.com"],
 ] as const;
 

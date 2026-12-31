@@ -14,6 +14,7 @@ import { PaperMcpDrawer } from "@/components/PaperMcpDrawer";
 import { HEADLINES, SceneHeadline, type Headline } from "@/components/SceneHeadline";
 import { PhoneDock } from "@/components/PhoneDock";
 import { PhoneMenu } from "@/components/PhoneMenu";
+import { VoiceButton } from "@/components/VoiceButton";
 import { RouteBar, type RouteBarHandle } from "@/components/RouteBar";
 import { PixelIcon } from "@/components/PixelIcon";
 import { ScrollWheel, type ScrollWheelHandle } from "@/components/ScrollWheel";
@@ -28,7 +29,9 @@ import { WorkbenchFooter } from "@/components/WorkbenchFooter";
 import { WorkbenchPreloader } from "@/components/WorkbenchPreloader";
 import { PORTFOLIO, type CaseStudy } from "@/data/portfolio";
 import { cue } from "@/lib/sound/cues";
-import { audible, muffle, soundHere, toggleSound, useSound, walkedTo } from "@/lib/sound/sound";
+import { audible, comeIn, muffle, soundHere, toggleSound, useSound, walkedTo } from "@/lib/sound/sound";
+import type { LineId } from "@/lib/sound/lines";
+import { hush, useTelling } from "@/lib/sound/voice";
 import { createScrollSettle, SOLID } from "@/lib/scroll-settle";
 import { typingIn, watchKeyboard } from "@/lib/keyboard";
 import { phoneLayout } from "@/lib/phone";
@@ -45,7 +48,10 @@ interface Act {
   label: string;
   heightVh: number;
   headline: Headline;
+  /** What I made or did there. Never what there is to click: that would read as part of the story. */
   text: string;
+  /** What he has to say about it himself. */
+  line?: LineId;
   /** What the visitor can do in this scene by clicking it. */
   play: string;
   /** The button that opens a panel: a project, the agents or the MCP server. */
@@ -59,15 +65,17 @@ const ACTS: Act[] = [
     heightVh: 160,
     headline: HEADLINES.hero,
     text: "I'm Saurav, co-founder of JboxAI and tech lead at Ymir.",
-    play: "Send out an agent",
+    line: "start",
+    play: "send out an agent",
   },
   {
     id: "jboxai",
     label: "JboxAI",
     heightVh: 165,
     headline: HEADLINES.jboxai,
-    text: "I co-founded it and built most of the platform. Hand it a brief and see what comes out.",
-    play: "Hand it a brief",
+    text: "I co-founded it and built most of the platform. It plans the whole product before it writes code.",
+    line: "jboxai",
+    play: "hand it a brief",
     more: { opens: "jboxai", label: "How it works" },
   },
   {
@@ -76,7 +84,8 @@ const ACTS: Act[] = [
     heightVh: 165,
     headline: HEADLINES.agents,
     text: "I build the sandboxes, memory and guardrails that let them work side by side.",
-    play: "Add an agent",
+    line: "agents",
+    play: "add an agent",
     more: { opens: "agents", label: "What I'm working on" },
   },
   {
@@ -84,8 +93,9 @@ const ACTS: Act[] = [
     label: "APIs",
     heightVh: 165,
     headline: HEADLINES.specc,
-    text: "I led Specc at Ymir: hook up a pipe and two APIs talk. Gemini suggests where it goes.",
-    play: "Start the pump",
+    text: "I led Specc at Ymir. People draw how two APIs connect, and Gemini suggests which field goes where.",
+    line: "specc",
+    play: "start the pump",
     more: { opens: "specc", label: "Read about Specc" },
   },
   {
@@ -93,17 +103,19 @@ const ACTS: Act[] = [
     label: "Clinic",
     heightVh: 165,
     headline: HEADLINES.clinic,
-    text: "I led Dr.Dropin at Ymir: booking, video visits and the clinic's day in one place.",
-    play: "Book a slot",
+    text: "I led Dr.Dropin at Ymir. Patients book and meet their doctor by video, and clinics run their day in it.",
+    line: "clinic",
+    play: "book a slot",
     more: { opens: "dr-dropin", label: "Read about Dr.Dropin" },
   },
   {
     id: "map",
-    label: "Robots",
+    label: "Vehicles",
     heightVh: 175,
     headline: HEADLINES.map,
-    text: "At ATI Motors I built the map editor for autonomous vehicles. Add a stop, and a truck drives to it.",
-    play: "Add a stop",
+    text: "People at ATI Motors made maps with it for autonomous vehicles that carry cargo from place to place.",
+    line: "map",
+    play: "add a stop",
     more: { opens: "ati-motors", label: "Read about ATI Motors" },
   },
   {
@@ -111,14 +123,17 @@ const ACTS: Act[] = [
     label: "MCP",
     heightVh: 135,
     headline: HEADLINES.mcp,
-    text: "This site is an MCP server. Connect your AI to ask about my work, or try it on this screen.",
-    play: "Ask it something",
+    text: "It has its own MCP server, so an AI can look up my work and answer questions about it.",
+    line: "mcp",
+    play: "ask it something",
     more: { opens: "mcp", label: "Connect your AI" },
   },
 ];
 const LAST = ACTS.length - 1;
 /** Where the walk was left on a phone, for whoever comes back from the resume. */
 let leftAt = 0;
+/** The visitor has come in through the button on the loading screen. Asked once a visit. */
+let cameIn = false;
 /** In one word each, for the menu on phones. */
 const WEATHER_NAMES = { clear: "Clear", cloudy: "Cloudy", fog: "Fog", rain: "Rain", snow: "Snow", storm: "Storm" } as const;
 /** Extra scrolling on the last stop, after the walk has ended and before the footer slides in. */
@@ -129,6 +144,11 @@ const DOWN_INK = { k: "#c4491d" };
 
 export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   const [sceneReady, setSceneReady] = useState(false);
+  const [entered, setEntered] = useState(cameIn);
+  const enter = useCallback((press: Event) => {
+    comeIn(press);
+    setEntered((cameIn = true));
+  }, []);
   /** False where there is no 3D, and so nothing to play with. */
   const [live, setLive] = useState(true);
   const playRef = useRef<(() => void) | null>(null);
@@ -411,10 +431,20 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [about]);
 
-  // The page stays put while a panel is open
+  // The page stays put while a panel is open, and before the visitor has come in
   const panelOpen = Boolean(activeStudy) || mcpOpen || agentsOpen || about !== null;
+  // Walking on, opening something or leaving the page cuts him short
+  const telling = useTelling();
+  useEffect(() => hush, [activeAct, inFooter, panelOpen, viewMode]);
   useEffect(() => {
-    if (!panelOpen) return;
+    const leave = () => document.hidden && hush();
+    document.addEventListener("visibilitychange", leave);
+    return () => document.removeEventListener("visibilitychange", leave);
+  }, []);
+
+  const still = panelOpen || (!entered && viewMode === "scroll");
+  useEffect(() => {
+    if (!still) return;
     lenisRef.current?.stop();
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -424,10 +454,11 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       // It was on its way somewhere
       if (jumpRef.current >= 0) jumpToActRef.current(jumpRef.current);
     };
-  }, [panelOpen]);
+  }, [still]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!cameIn) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setMcpOpen((v) => !v);
@@ -661,7 +692,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
 
   return (
     <div className="relative">
-      <WorkbenchPreloader ready={sceneReady} sunTarget={sunTarget} onLanded={onLanded} />
+      <WorkbenchPreloader ready={sceneReady} entered={entered} onEnter={enter} sunTarget={sunTarget} onLanded={onLanded} />
       <MechScrollScene
         scrollProgressRef={progressRef}
         onReady={(is) => {
@@ -772,17 +803,22 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
               className="col-start-1 row-start-1 self-end will-change-transform"
             >
               <SceneHeadline headline={act.headline} as={i === 0 ? "h1" : "h2"} />
-              <p className="scene-text">{act.text}</p>
+              {/* While he speaks, his own words are in the place of the written ones */}
+              <p className="scene-text relative">
+                <span className={telling && telling.id === act.line ? "invisible" : ""}>{act.text}</span>
+                {telling && telling.id === act.line && <span className="absolute inset-0">{telling.words}</span>}
+              </p>
               <div className="mt-5 flex flex-wrap gap-2.5 empty:hidden phone:hidden">
                 {act.more && (
                   <button type="button" onClick={() => openMore(act.more!.opens)} className={`plate-orange ${captionButton}`}>
                     {act.more.label}
                   </button>
                 )}
+                {act.line && <VoiceButton line={act.line} className="h-11 w-12" />}
                 {/* The cursor says what a click on the scene does. This is for people without a mouse: it shows only when tabbed to */}
                 {live && (
                   <button type="button" onClick={() => playRef.current?.()} className={`plate-cream sr-only focus-visible:not-sr-only focus-visible:!px-5 focus-visible:!py-3 ${captionButton}`}>
-                    {act.play}
+                    Try it: {act.play}
                   </button>
                 )}
               </div>

@@ -170,7 +170,7 @@ export function evaluateRoleFit(input: RoleFitInput): RoleFitResult {
       slug: "ati-motors",
       title: "ATI Motors",
       whyRelevant: "Software that vehicles on a factory floor depend on.",
-      headlineMetric: "Maps for autonomous vehicles",
+      headlineMetric: "Map editor for autonomous vehicles",
     });
   }
 

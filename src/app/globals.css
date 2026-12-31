@@ -21,26 +21,6 @@
   font-stretch: 75% 125%;
   font-display: swap;
 }
-/* Drawn for this site: Caprasimo and the italic of Instrument Serif, redrawn on a grid of 24 and 20 squares to
-   the font size. Sharp only at multiples of that. They come in one weight, so bold must not thicken them. */
-@font-face {
-  font-family: "Crab Serif";
-  src: url("/fonts/CrabSerif-24.woff2") format("woff2");
-  font-weight: 400 800;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Crab Serif Small";
-  src: url("/fonts/CrabSerif-20.woff2") format("woff2");
-  font-weight: 400 800;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Crab Italic";
-  src: url("/fonts/CrabItalic-20.woff2") format("woff2");
-  font-style: italic;
-  font-display: swap;
-}
 @font-face {
   font-family: "Schibsted Grotesk";
   src: url("/fonts/SchibstedGrotesk-Variable.woff2") format("woff2");
@@ -67,12 +47,10 @@
   --color-stencil-dim: #cdbd9f;
   --color-gold: #ffc94d;
   --color-mint: #8fd6b4;
-  /* Headings, at 24px and its multiples, and small ones at 20px */
-  --font-display: "Crab Serif", "Cooper Black", Georgia, serif;
-  --font-title: "Crab Serif Small", "Cooper Black", Georgia, serif;
-  --font-lead: "Crab Italic", Georgia, serif;
-  /* The resume, and the signs in the 3D world */
+  /* Headings, and the signs in the 3D world. Set narrow, see .font-title */
   --font-sign: "Anek Latin", "Helvetica Neue", Arial, sans-serif;
+  --font-title: var(--font-sign);
+  --font-display: var(--font-sign);
   --font-text: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -277,24 +255,70 @@
     image-rendering: pixelated;
     background-size: 100% 100%;
   }
-  /* The scene runs behind the text, so dark text carries a little daylight with it, and light text a little evening */
-  .caption-text {
-    text-shadow:
-      0 0 6px rgb(246 240 222 / 0.55),
-      0 0 20px rgb(246 240 222 / 0.6);
+  /* What a scene says, on the ground in front of it. On phones the buttons to get around with are below it, see PhoneDock */
+  .words {
+    position: fixed;
+    left: 32px;
+    bottom: 32px;
+    z-index: 20;
+    max-width: calc(100vw - 64px);
+    pointer-events: none;
+    color: var(--caption);
+    transition: opacity 0.3s, color 1s;
+    /* Above the route bar, where there is no room for it beside them. The same as STACKED in lib/phone.ts */
+    @media (max-width: 1179px), (max-aspect-ratio: 21/20) {
+      bottom: 146px;
+    }
+    @variant phone {
+      right: var(--edge-right);
+      left: var(--edge);
+      bottom: calc(16px + env(safe-area-inset-bottom));
+      z-index: 28;
+      max-width: 560px;
+    }
+    @variant flat {
+      right: auto;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      width: min(410px, 48vw);
+    }
   }
-  :root:is([data-time="dusk"], [data-time="night"], [data-weather="storm"]) .caption-text {
-    text-shadow:
-      0 1px 2px rgb(23 34 44 / 0.7),
-      0 0 10px rgb(23 34 44 / 0.65),
-      0 0 26px rgb(23 34 44 / 0.55);
+  /* Snow by moonlight is bright, and more of it comes down in front */
+  :root[data-ground="snow"]:is([data-time="dusk"], [data-time="night"]) .scene-text {
+    text-shadow: 0 1px 1px rgb(20 41 63 / 0.75), 0 0 7px rgb(20 41 63 / 0.6);
   }
-  /* Snow by moonlight is bright, so there the letters have an edge */
-  :root[data-ground="snow"]:is([data-time="dusk"], [data-time="night"]) .caption-text {
-    text-shadow:
-      1px 0 0 #14293f, -1px 0 0 #14293f, 0 1px 0 #14293f, 0 -1px 0 #14293f,
-      1px 1px 0 #14293f, -1px 1px 0 #14293f, 1px -1px 0 #14293f, -1px -1px 0 #14293f,
-      0 2px 0 rgb(20 41 63 / 0.7), 0 0 8px rgb(20 41 63 / 0.8), 0 0 18px rgb(20 41 63 / 0.6);
+  .scene-title {
+    font-family: var(--font-sign);
+    font-size: clamp(50px, min(5.4vw, 9.6vh), 128px);
+    font-stretch: 75%;
+    font-weight: 700;
+    line-height: 0.93;
+    letter-spacing: -0.012em;
+    white-space: nowrap;
+    @variant tall {
+      font-size: min(11.3vw, 7vh, 60px);
+    }
+    @variant flat {
+      font-size: min(36px, 9.8vh, 4.6vw);
+    }
+  }
+  .scene-text {
+    margin-top: 0.75em;
+    max-width: 25em;
+    font-size: clamp(17px, 1.35vw, 26px);
+    font-weight: 500;
+    line-height: 1.42;
+    text-wrap: balance;
+    @variant phone {
+      margin-top: 8px;
+      max-width: none;
+      font-size: min(17px, 4.5vw);
+      line-height: 1.38;
+    }
+    @variant flat {
+      margin-top: 5px;
+      font-size: 14.5px;
+      line-height: 1.34;
+    }
   }
   /* Under its button in the menu. On phones, where the headline is there, above the route bar */
   .time-panel {
@@ -392,6 +416,8 @@
     height: min(56dvh, calc(100dvh - 250px));
     min-height: 40dvh;
     border-top-width: 4px;
+    /* Not to be seen, but without it Chrome leaves out a strip of the scene above it, as if that were covered */
+    border-radius: 1px;
   }
   @media (min-width: 1024px) {
     .about-live {
@@ -562,24 +588,10 @@
   .ask-view {
     height: 102px;
   }
-  /* In narrow windows the headline reaches the corner, so the question lies above the route bar instead */
-  @media (max-width: 1099px) {
-    .ask-card {
-      display: flex;
-      width: 420px;
-      max-width: calc(100% - 24px);
-      top: auto;
-      bottom: 108px;
-    }
-    .ask-view {
-      flex: none;
-      width: 111px;
-      height: auto;
-    }
-  }
-  /* On phones it takes the place of the dock, and the picture is left out: the world itself is right there */
+  /* On phones it takes the place of the words, and the picture is left out: the world itself is right there */
   .ask-card {
     @variant phone {
+      display: flex;
       top: auto;
       bottom: calc(10px + env(safe-area-inset-bottom));
       width: 350px;
@@ -603,11 +615,15 @@
   .scroll-wheel,
   .scroll-note {
     --px: 3px;
-    /* The wheel is 15 squares wide, with one between. Together they stand in the middle */
+    /* The wheel is 15 squares wide, with one between. Together they stand on the right, or below the words */
     --beside: 16;
+    --mid: calc(100% - 32px - var(--px) * (210 + var(--beside)) / 2);
+    @media (max-width: 1179px), (max-aspect-ratio: 21/20) {
+      --mid: calc(32px + var(--px) * (210 + var(--beside)) / 2);
+    }
   }
   .route {
-    left: calc(50% + var(--px) * var(--beside) / 2);
+    left: calc(var(--mid) + var(--px) * var(--beside) / 2);
     width: calc(var(--px) * 210);
     padding-bottom: 24px;
     background: #1c120c;
@@ -629,7 +645,7 @@
   }
   .scroll-wheel {
     position: fixed;
-    left: calc(50% - var(--px) * (105 + var(--beside) / 2));
+    left: calc(var(--mid) - var(--px) * (105 + var(--beside) / 2));
     bottom: 16px;
     z-index: 30;
     width: calc(var(--px) * 15);
@@ -644,7 +660,7 @@
   /* What it is for, until somebody has scrolled. The step down points at it */
   .scroll-note {
     position: fixed;
-    left: calc(50% - var(--px) * (105 + var(--beside) / 2));
+    left: calc(var(--mid) - var(--px) * (105 + var(--beside) / 2));
     bottom: calc(16px + var(--px) * 18 + 24px + 7px);
     z-index: 25;
     display: flex;
@@ -674,118 +690,39 @@
       --px: 2px;
     }
   }
-  @media (max-width: 639px) {
-    .route,
-    .scroll-wheel,
-    .scroll-note {
-      --px: 1.6667px;
-    }
-    .scroll-wheel {
-      bottom: 12px;
-    }
-    .scroll-note {
-      bottom: calc(12px + var(--px) * 18 + 24px + 7px);
-    }
-  }
-  @media (max-width: 409px) {
-    .route,
-    .scroll-wheel,
-    .scroll-note {
-      --px: 1.3333px;
-    }
-  }
-  @media (max-width: 639px) and (max-resolution: 2.5dppx) {
-    .route,
-    .scroll-wheel,
-    .scroll-note {
-      --px: 1.5px;
-    }
-  }
-  /* On phones: one box for the words and the ways to get around, see PhoneDock */
+  /* On phones: back, more, and on. See PhoneDock */
   .dock {
-    display: contents;
-    --dot: 0.25px;
-    @media (min-resolution: 1.9dppx) {
-      --dot: 0.5px;
-    }
-    @media (min-resolution: 2.5dppx) {
-      --dot: 0.38095px;
-    }
-    @media (min-resolution: 2.9dppx) {
-      --dot: 0.33333px;
-    }
-    @variant phone {
-      --px: min(2px, round(down, (100vw - 10px) / 210, var(--dot)));
-      position: fixed;
-      bottom: calc(10px + env(safe-area-inset-bottom));
-      left: 50%;
-      translate: -50%;
-      z-index: 28;
-      display: block;
-      width: calc(var(--px) * 210);
-      transition: opacity 0.2s;
-    }
-    @media (max-width: 340px) {
-      --px: 1.4px;
-    }
-    @variant flat {
-      --px: round(down, min(350px, 44vw) / 210, min(var(--dot), 0.38095px));
-      bottom: max(10px, env(safe-area-inset-bottom));
-      left: var(--edge);
-      translate: none;
-    }
-  }
-  .dock-box {
-    display: contents;
-    @variant phone {
-      display: block;
-      background: #1c120c;
-      clip-path: polygon(
-        0 calc(var(--px) * 3), var(--px) calc(var(--px) * 3), var(--px) var(--px), calc(var(--px) * 3) var(--px), calc(var(--px) * 3) 0,
-        calc(100% - var(--px) * 3) 0, calc(100% - var(--px) * 3) var(--px), calc(100% - var(--px)) var(--px), calc(100% - var(--px)) calc(var(--px) * 3), 100% calc(var(--px) * 3),
-        100% calc(100% - var(--px) * 3), calc(100% - var(--px)) calc(100% - var(--px) * 3), calc(100% - var(--px)) calc(100% - var(--px)), calc(100% - var(--px) * 3) calc(100% - var(--px)), calc(100% - var(--px) * 3) 100%,
-        calc(var(--px) * 3) 100%, calc(var(--px) * 3) calc(100% - var(--px)), var(--px) calc(100% - var(--px)), var(--px) calc(100% - var(--px) * 3), 0 calc(100% - var(--px) * 3)
-      );
-    }
-  }
-  .dock-note {
     display: none;
     @variant phone {
-      display: block;
-      position: absolute;
-      right: 0;
-      bottom: calc(100% + 8px);
-      padding: 10px 13px 11px;
-      white-space: nowrap;
-      font-size: 14px;
-      font-weight: 600;
-      line-height: 1.2;
-      color: var(--color-ink);
-      background: #fff6e2;
-      clip-path: polygon(
-        0 2px, 2px 2px, 2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
-        100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px)
-      );
+      position: relative;
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
     }
-    /* There the headline is above the box, so it goes beside it */
     @variant flat {
-      right: auto;
-      left: calc(100% + 8px);
-      bottom: 0;
+      margin-top: 9px;
     }
   }
-  .dock .route {
-    @variant phone {
-      --px: inherit;
-      position: relative !important;
-      bottom: auto !important;
-      left: auto;
-      translate: none !important;
-      width: 100%;
-      padding-bottom: 0;
-      clip-path: none;
-    }
+  .dock > * {
+    pointer-events: auto;
   }
+  .dock-note {
+    position: fixed;
+    top: calc(68px + env(safe-area-inset-top));
+    right: calc(var(--edge-right) - 2px);
+    padding: 10px 13px 11px;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--color-ink);
+    background: #fff6e2;
+    clip-path: polygon(
+      0 2px, 2px 2px, 2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
+      100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px)
+    );
+  }
+  .route,
   .scroll-wheel,
   .scroll-note {
     @variant phone {
@@ -794,32 +731,16 @@
   }
   /* Clear of the camera and the round corners */
   :root {
-    --edge: max(14px, env(safe-area-inset-left));
-    --edge-right: max(14px, env(safe-area-inset-right));
+    --edge: max(18px, env(safe-area-inset-left));
+    --edge-right: max(18px, env(safe-area-inset-right));
   }
   .phone-header {
     @variant phone {
       padding: calc(14px + env(safe-area-inset-top)) var(--edge-right) 14px var(--edge) !important;
     }
-    /* The words have the left side to themselves */
     @variant flat {
-      justify-content: flex-end !important;
-      gap: 8px;
       padding-top: calc(10px + env(safe-area-inset-top)) !important;
       z-index: 27 !important;
-    }
-  }
-  .phone-caption {
-    @variant phone {
-      top: calc(74px + env(safe-area-inset-top)) !important;
-      padding-inline: max(20px, env(safe-area-inset-left)) !important;
-    }
-    @variant flat {
-      top: 12px !important;
-      right: auto !important;
-      padding: 0 !important;
-      left: calc(var(--edge) + 2px) !important;
-      width: 350px !important;
     }
   }
   .menu-sheet {
@@ -879,15 +800,6 @@
       animation: none;
     }
   }
-  /* No room for it */
-  @media (max-width: 349px) {
-    .route {
-      --beside: 0;
-    }
-    .scroll-wheel {
-      display: none;
-    }
-  }
   .loader-filled,
   .loader-picture {
     animation: loader-filled 9s both;
@@ -896,84 +808,15 @@
   .loader-picture {
     animation-name: loader-picture;
   }
-  /* Headlines: a thin italic and a fat serif, both in pixels. Sizes go up in whole pixels per square, or half
-     ones on finer screens, so that the squares stay sharp. See SceneHeadline */
-  .lockup {
-    --w: min(100vw - 40px, var(--phone));
-    --fine: 1;
-    font-weight: 400;
-    @media (min-width: 640px) and (min-aspect-ratio: 21/20) {
-      --w: var(--wide);
-    }
-    @media (min-resolution: 1.9dppx) {
-      --fine: 0.5;
-    }
-  }
-  .lockup {
-    @variant flat {
-      --w: min(350px, 44vw, 104svh);
-    }
-  }
-  .lockup .quiet,
-  .lockup .loud {
-    display: block;
-    --size: var(--size-phone);
-    width: max-content;
-    white-space: nowrap;
-    /* A hard edge of light, one square wide, sets the letters off from the scene */
-    text-shadow: var(--square) var(--square) 0 rgb(255 246 226 / 0.6);
-    @media (min-width: 640px) and (min-aspect-ratio: 21/20) {
-      --size: var(--size-wide);
-    }
-  }
-  .lockup > span {
-    @variant flat {
-      --size: var(--size-flat) !important;
-      display: inline !important;
-    }
-  }
-  /* A phone on its side is low, so the short lines go together in twos there */
-  .lockup > span:has(+ span:not(.goes-on))::after {
-    @variant flat {
-      content: "\A";
-      white-space: pre;
-    }
-  }
-  .fold {
-    @variant flat {
-      display: inline !important;
-    }
-  }
-  :root:is([data-time="dusk"], [data-time="night"], [data-weather="storm"]) .lockup > span {
-    text-shadow: var(--square) var(--square) 0 rgb(12 20 28 / 0.75);
-  }
-  .lockup .quiet {
-    --square: calc(1em / 20);
-    font-family: var(--font-lead);
-    font-style: italic;
-    word-spacing: 0.1em;
-    font-size: max(20px, round(down, var(--w) * var(--size), 20px * var(--fine)));
-    line-height: 1;
-  }
-  .lockup .loud {
-    --square: calc(1em / 24);
-    font-family: var(--font-display);
-    font-size: max(24px, round(down, var(--w) * var(--size), 24px * var(--fine)));
-    line-height: calc(22em / 24);
-  }
-  /* A line break for upright windows, which are framed like phones */
-  .fold {
-    @media (min-width: 640px) and (min-aspect-ratio: 21/20) {
-      display: none;
-    }
-  }
   footer {
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   .headline {
     font-family: var(--font-display);
-    font-weight: 400;
-    line-height: 1;
+    font-stretch: 75%;
+    font-weight: 700;
+    line-height: 0.95;
+    letter-spacing: -0.012em;
     text-wrap: balance;
   }
 
@@ -1061,10 +904,12 @@
   filter: saturate(0.4) brightness(0.55);
 }
 
-/* Resume and code use these */
+/* Outside the layers, so that every heading is as wide and as heavy as the next */
+.font-title,
 .font-display {
-  font-family: var(--font-display);
-  letter-spacing: 0;
+  font-stretch: 78%;
+  font-weight: 700;
+  letter-spacing: -0.005em;
 }
 .font-mono-code {
   font-family: var(--font-code);

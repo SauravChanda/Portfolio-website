@@ -8,7 +8,7 @@ import { skiesNow } from "@/lib/weather";
 import { SAYS_CHANGED } from "@/components/CursorSays";
 import { FlatScene } from "@/components/WorkbenchPreloader";
 import { typingIn } from "@/lib/keyboard";
-import { framing, phoneLayout } from "@/lib/phone";
+import { framing, isUpright, phoneLayout } from "@/lib/phone";
 import { pageTop } from "@/lib/phone-walk";
 import { createWorld, type View, type Room, type World } from "@/lib/world/create-world";
 
@@ -42,12 +42,12 @@ interface MechScrollSceneProps {
 
 /** `h` is the box that the picture fills, which on an iPhone begins `top` above the window and goes on below it. */
 /** Puts the middle of the frame in the middle of a picture that covers the window, on whole screen dots. */
-function viewOf(w: number, h: number, sure: number, dock: DOMRect | null, top = 0): View {
-  const f = framing(w, sure, dock);
+function viewOf(w: number, h: number, sure: number, words: DOMRect | null, top = 0): View {
+  const f = framing(w, sure, words);
   const [cx, cy] = [f.x + f.w / 2, top + f.y + f.h / 2];
   const dot = (v: number) => Math.round(v * window.devicePixelRatio) / window.devicePixelRatio;
   const [half, tall] = [Math.max(cx, w - cx), Math.max(cy, h - cy)];
-  return { w: half * 2, h: tall * 2, frame: f, seen: { x: dot(half - cx), y: dot(tall - cy), w, h }, phone: phoneLayout(w, sure) };
+  return { w: half * 2, h: tall * 2, frame: f, seen: { x: dot(half - cx), y: dot(tall - cy), w, h }, phone: phoneLayout(w, sure), upright: isUpright(w, sure) };
 }
 
 /** However slow the phone, after this long the page opens, in ms. The 3D world comes in when it is ready. */
@@ -147,12 +147,16 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         container.clientWidth || window.innerWidth,
         container.clientHeight || window.innerHeight,
       ] as const;
-      const dock = document.querySelector(".dock");
+      const words = document.querySelector(".words");
       let view: View;
       const measure = () => {
         const [cw, ch] = size();
-        return (view = viewOf(cw, ch, Math.min(ch, seenRef.current?.clientHeight || ch), dock?.getBoundingClientRect() ?? null, pageTop()));
+        fits = sizes();
+        return (view = viewOf(cw, ch, Math.min(ch, seenRef.current?.clientHeight || ch), words?.getBoundingClientRect() ?? null, pageTop()));
       };
+      /** What the view goes by. */
+      const sizes = () => `${container.clientWidth} ${container.clientHeight} ${seenRef.current?.clientHeight} ${words?.clientWidth} ${words?.clientHeight}`;
+      let fits = "";
       layout.current = measure;
       try {
         world = createWorld(measure(), window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -283,9 +287,9 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         w.resize(measure());
         hang();
       };
-      // The dock is as tall as its words, which the fonts and the width decide
+      // They are as tall as the fonts and the width make them
       const grown = new ResizeObserver(onResize);
-      if (dock) grown.observe(dock);
+      if (words) grown.observe(words);
       window.addEventListener("pointermove", onMove, { passive: true });
       window.addEventListener("pointerdown", onDown, { passive: true });
       window.addEventListener("pointerup", onUp);
@@ -339,6 +343,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
       let met = 0;
       let looked = 0;
       let tinted = 0;
+      let checked = 0;
       const loop = (now: number) => {
         raf = requestAnimationFrame(loop);
         // On a slow computer each picture stands for several short steps, so that the walk takes as long as anywhere else
@@ -350,6 +355,11 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         const deep = view.phone ? window.scrollY > view.seen.h / 2 : window.scrollY > document.documentElement.scrollHeight - window.innerHeight - 2;
         const covered = deep && (document.querySelector("footer")?.getBoundingClientRect().top ?? 1) <= 0;
         for (let i = steps; i > 0; i--) w.frame(dt, scrollProgressRef.current, dayNow(), skiesNow(), !covered && i === 1);
+        // An iPhone tells that it has been turned before it is done with it, and nothing after that. So look for oneself
+        if (now - checked > 150) {
+          checked = now;
+          if (sizes() !== fits && !typingIn()) window.dispatchEvent(new Event("resize"));
+        }
         // The bars of a phone's browser take the colour that the sky has up there
         if (view.phone && !covered && now - tinted > 1500) {
           tinted = now;

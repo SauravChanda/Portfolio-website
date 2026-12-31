@@ -5,7 +5,7 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 /**
  * The route: the whole walk as one small landscape, at the visitor's own time of day. The sun, or the
  * moon at night, crosses it as you scroll, and the land behind it takes on its colours. A stop still
- * ahead is only a shape in the dark. The pictures and the height of the sun come from pixel-art.css.
+ * ahead is only a shape in the dark. Phones have it in the menu, a picture for each stop. The pictures and the height of the sun come from pixel-art.css.
  */
 
 /** The picture in art pixels, and where the first and last stops sit in it. */
@@ -70,7 +70,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
           <div className={`${layer} route-view bg-[image:var(--art-strip-land)] [[data-ground=snow]_&]:bg-[image:var(--art-strip-snow)]`} />
         </div>
       </div>
-      <div className="absolute inset-0 grid phone:-bottom-2" style={{ gridTemplateColumns: `repeat(${stops.length}, 1fr)` }}>
+      <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${stops.length}, 1fr)` }}>
         {stops.map((stop, i) => (
           <button
             key={stop.id}
@@ -85,8 +85,8 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
               i === active ? "text-gold" : "text-stencil"
             }`}
           >
-            {/* On a phone there is only room for the name of the stop you are at */}
-            <span className={`whitespace-nowrap phone:sr-only ${i === active ? "" : "max-[719px]:opacity-0"}`}>{stop.label}</span>
+            {/* In a narrow window there is only room for the name of the stop you are at */}
+            <span className={`whitespace-nowrap ${i === active ? "" : "max-[719px]:opacity-0"}`}>{stop.label}</span>
           </button>
         ))}
       </div>
@@ -96,7 +96,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
         onClick={onSun}
         data-says="Change the time of day"
         aria-label="Change the time of day"
-        className="absolute top-0 h-[calc(var(--px)*12)] w-9 -translate-x-1/2 focus-visible:-outline-offset-4 phone:hidden"
+        className="absolute top-0 h-[calc(var(--px)*12)] w-9 -translate-x-1/2 focus-visible:-outline-offset-4"
       />
     </nav>
   );

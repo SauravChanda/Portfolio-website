@@ -9,6 +9,7 @@ import { STOP, STOPS, stopX, stopZ, type Light } from "@/lib/world/journey";
 import { boardsAt, DECK_Y, LANDING, PIER, pierHalf, pierLine, pierTop } from "@/lib/world/pier";
 import { buildCountry } from "@/lib/world/country";
 import { laneGlsl } from "@/lib/world/hamlets";
+import { underWords } from "@/lib/world/words";
 import { bend, onRoad, PLAN_GAP, planX, roadX, slant } from "@/lib/world/road";
 import { fbm, hash2, lerp, noise2, onSteps, seeded, smoothstep } from "@/lib/world/kit";
 
@@ -887,7 +888,7 @@ else if (uRaining > 0.02 && upward > 0.2 && eHash(floor(vSpot * 7.0) + floor(uBe
       c: col(0x9a9a90),
     })
   );
-  instanced(stoneGeo, stoneMat, stones.filter((s) => s.s.y < 0.2 || !inTheWay(s.p.x, s.p.z)));
+  instanced(stoneGeo, stoneMat, stones.filter((s) => !underWords(...onRoad(s.p.x, s.p.z)) && (s.s.y < 0.2 || !inTheWay(s.p.x, s.p.z))));
 
   // ── Tufts: a few broad blades each, swaying ───────────────────────────────
   const tuft = new THREE.BufferGeometry();
@@ -978,7 +979,7 @@ else if (uRaining > 0.02 && upward > 0.2 && eHash(floor(vSpot * 7.0) + floor(uBe
       sprout(PIER.to + 0.5 - rand() * 0.8 - Math.sin(slant(PIER.to)) * across, pierLine(PIER.to) + across);
     }
   }
-  instanced(tuft, tuftMat, tufts, false);
+  instanced(tuft, tuftMat, tufts.filter((t) => !underWords(...onRoad(t.p.x, t.p.z))), false);
 
   const country = buildCountry({
     scene, blocks, high: quality === "high", height: countryHeight, dry, inTheWay, shaded, keep,

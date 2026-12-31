@@ -18,23 +18,24 @@ export interface Shot {
   fov: number;
 }
 export interface Stop extends Shot {
+  /** For upright windows. */
   mobile: Shot;
-  /** For a phone on its side: the subject on its own, in a frame of about 4 by 3. */
-  flat: Shot;
   walker: [number, number];
   walkerMobile: [number, number];
   heading: number;
 }
 
-/** Positions are relative to the stop. Every stop is framed differently on purpose. */
+/**
+ * Positions are relative to the stop. Every stop is framed differently on purpose. In all of them the subject fills a frame
+ * of about 4 by 3 on its own, and there is open ground before it: that is where the words go, see `framing` in phone.ts.
+ */
 export const STOPS: Stop[] = [
   {
-    // The opening shot, from above the yard: open ground in front, and the road ahead behind the spider
-    cam: [-7.4, 3.3, 3.5],
-    look: [0.2, 1.85, -0.98],
-    fov: 43,
+    // The opening shot, close up in front of the tea
+    cam: [-7.4, 3.0, 3.9],
+    look: [0.95, 1.5, 0.1],
+    fov: 27,
     mobile: { cam: [-7.4, 3.6, 6.4], look: [-0.1, 2.9, -0.4], fov: 46 },
-    flat: { cam: [-7.4, 3.0, 3.9], look: [0.95, 1.5, 0.1], fov: 27 },
     walker: [0.95, 0.1],
     walkerMobile: [0.1, 0.2],
     heading: -1.0,
@@ -42,21 +43,19 @@ export const STOPS: Stop[] = [
   {
     // High three-quarter view across the bench
     cam: [7.6, 3.1, 7.9],
-    look: [-0.75, 2.3, -0.5],
-    fov: 34,
+    look: [0.15, 1.75, 0],
+    fov: 35,
     mobile: { cam: [7.2, 3.4, 13.9], look: [0.35, 4.0, -0.4], fov: 41 },
-    flat: { cam: [7.6, 3.1, 7.9], look: [0.15, 1.75, 0], fov: 35 },
     walker: [-2.15, 0.55],
     walkerMobile: [-0.4, 3.4],
     heading: 1.2,
   },
   {
     // From out on the water, looking at the dock as the containers leave
-    cam: [-3.3, 1.3, 8.8],
-    look: [0.2, 2.85, -1.0],
-    fov: 51,
+    cam: [-1.7, 1.0, 11.2],
+    look: [0.35, 1.65, -0.8],
+    fov: 60,
     mobile: { cam: [-2.15, 0.95, 11.2], look: [-0.4, 4.1, -0.8], fov: 60 },
-    flat: { cam: [-3.3, 1.3, 8.8], look: [0.35, 2.55, -0.6], fov: 50 },
     walker: [-3.4, -0.1],
     walkerMobile: [-3.0, 1.7],
     heading: 0.9,
@@ -64,10 +63,9 @@ export const STOPS: Stop[] = [
   {
     // Over the railway, from in front
     cam: [5.4, 3.35, 9.5],
-    look: [-0.08, 2.05, -0.7],
-    fov: 36,
+    look: [1.12, 1.75, -0.3],
+    fov: 39,
     mobile: { cam: [9.7, 5.2, 11.2], look: [0.78, 3.4, -0.5], fov: 50 },
-    flat: { cam: [5.4, 3.35, 9.5], look: [0.85, 1.75, -0.3], fov: 39 },
     walker: [-2.8, 0.5],
     walkerMobile: [-2.4, 0.9],
     heading: 1.25,
@@ -75,21 +73,19 @@ export const STOPS: Stop[] = [
   {
     // Low, with plenty of sky for whoever is dropping in
     cam: [-3.6, 1.7, 10.4],
-    look: [0.35, 2.75, -0.6],
-    fov: 42,
+    look: [-0.05, 2.1, -0.3],
+    fov: 38,
     mobile: { cam: [-1.6, 1.9, 12.6], look: [0.15, 3.9, -0.6], fov: 50 },
-    flat: { cam: [-3.6, 1.7, 10.4], look: [-0.05, 2.1, -0.3], fov: 38 },
     walker: [-3.3, 0.3],
     walkerMobile: [-2.5, 1.0],
     heading: 1.15,
   },
   {
-    // Bird's eye over the map, with the map clear of the headline
+    // Bird's eye over the map
     cam: [-3.7, 10.8, 8.8],
-    look: [-2.15, 0.2, -0.25],
-    fov: 36,
+    look: [-0.55, 0.2, -0.2],
+    fov: 33,
     mobile: { cam: [-1.0, 15.6, 11.5], look: [0.6, 0.4, -1.5], fov: 39 },
-    flat: { cam: [-3.7, 10.8, 8.8], look: [-0.55, 0.2, -0.2], fov: 33 },
     walker: [-3.25, 1.2],
     walkerMobile: [0.3, 2.9],
     heading: 1.45,
@@ -97,10 +93,9 @@ export const STOPS: Stop[] = [
   {
     // Low and square on: the whole spider on the left, reading the whole screen on the right
     cam: [-1.0, 1.85, 10.6],
-    look: [-0.8, 2.2, 0],
-    fov: 38,
+    look: [-0.45, 1.75, 0],
+    fov: 35,
     mobile: { cam: [0, 3.2, 13], look: [0.05, 2.15, 0], fov: 43 },
-    flat: { cam: [-1.0, 1.85, 10.6], look: [-0.45, 1.75, 0], fov: 35 },
     walker: [-3.05, 0.1],
     walkerMobile: [-1.0, 3.1],
     heading: 1.45,

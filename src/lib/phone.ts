@@ -1,7 +1,6 @@
 /**
- * Phones have a layout of their own: the words and the ways to get around are in a box, the dock, and the scene has the
- * rest. Upright it is at the bottom, under the thumb. On its side the box is on the left. The same two conditions are in
- * globals.css, as the variants `tall:` and `flat:`.
+ * Phones have a layout of their own: under the words are buttons to get around with, and there is no route bar. The same
+ * two conditions are in globals.css, as the variants `tall:` and `flat:`.
  */
 export type Phone = "tall" | "flat" | null;
 
@@ -14,13 +13,20 @@ export interface Rect {
   h: number;
 }
 
+/** Less wide than this, the words are above the route bar and not beside it. The same as in globals.css, at `.words`. */
+const STACKED = 1180;
+
 /**
- * The part of the window that the shots are composed for. In a wide window that is all of it. On a phone it is what the
- * dock leaves free: beside it, or above it, where the shots have the headline over the subject already.
+ * The part of the window that the shots are composed for. The words lie on the open ground below the subject, so the
+ * picture is moved up by as much as they need. In a wide window it moves over to the right as well.
  */
-export function framing(w: number, h: number, dock: DOMRect | null): Rect {
-  const phone = phoneLayout(w, h);
-  if (!dock?.width || !phone) return { x: 0, y: 0, w, h };
-  if (phone === "flat") return { x: dock.right, y: 0, w: w - dock.right, h };
-  return { x: 0, y: -(dock.height + 10) * 0.42, w, h };
+export function framing(w: number, h: number, words: DOMRect | null): Rect {
+  const high = words?.height ?? h * 0.35;
+  if (phoneLayout(w, h) === "tall") return { x: 0, y: -Math.min(high * 0.74, h * 0.3), w, h };
+  if (isUpright(w, h)) return { x: 0, y: -Math.min((high + 134) * 0.9, h * 0.34), w, h };
+  if (phoneLayout(w, h) === "flat") return { x: w * 0.22, y: -h * 0.27, w: w * 0.76, h };
+  return { x: w * 0.25, y: -h * (w < STACKED ? 0.26 : 0.16), w: w * 0.78, h };
 }
+
+/** Upright windows have shots of their own. */
+export const isUpright = (w: number, h: number) => phoneLayout(w, h) === "tall" || w / h < 1.05;

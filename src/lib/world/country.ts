@@ -4,7 +4,8 @@ import { FAR_SHORE, HOUSES, laneZ, YARDS, type House } from "@/lib/world/hamlets
 import type { Light } from "@/lib/world/journey";
 import { BUILT } from "@/lib/world/pixel-renderer";
 import { noise2, onSteps, seeded } from "@/lib/world/kit";
-import { bend, onRoad, roadX } from "@/lib/world/road";
+import { bend, onRoad, PLAN_GAP, roadX } from "@/lib/world/road";
+import { underWords } from "@/lib/world/words";
 
 /** What it needs from the land it stands on (see terrain.ts). */
 export interface Land {
@@ -204,9 +205,12 @@ export function buildCountry(land: Land) {
   rows(-32, 3, 12.2, 19, 1.25, 0.95);
   rows(-30, -13, 23.4, 33, 1.25, 0.95);
   rows(34, 44, 22.6, 25, 1.1, 0.6);
-  planted(shrub, plants.hedge, shrubs);
-  planted(stone, plants.stone, stones);
-  planted(plants.tuftShape, plants.tuft, grass);
+  const clear = (of: Plant[]) => of.filter((p) => !underWords(...onRoad(p.x, p.z)));
+  // Nor do shrubs hide the way up to the cabin from where the last pictures are taken
+  const ahead = (p: Plant) => Math.abs(p.x - 6 * PLAN_GAP) < 11 && p.z < 15;
+  planted(shrub, plants.hedge, clear(shrubs).filter((p) => !ahead(p)));
+  planted(stone, plants.stone, clear(stones));
+  planted(plants.tuftShape, plants.tuft, clear(grass));
 
   // ── Houses and what goes with them ──
   /** Places parts round a point on the plan, turned with it. */
@@ -339,9 +343,9 @@ export function buildCountry(land: Land) {
     pallet(86.4, -2.2, 0.2, "orange", true);
     pallet(87.5, -1.5, -0.15, "steel");
     pallet(86.7, -0.6, 0.5, null);
-    pallet(75.2, 6.6, 0.3, "teal", true);
-    pallet(76.5, 7.2, -0.1, "board");
-    [[83.4, 6.2], [84.3, 6.6], [85.3, 6.9], [74.0, 5.7]].forEach(([x, z]) => {
+    pallet(88.0, 0.5, 0.3, "teal", true);
+    pallet(88.7, 1.7, -0.1, "board");
+    [[86.2, 2.7], [87.0, 3.0], [87.9, 3.1], [74.6, -1.4]].forEach(([x, z]) => {
       const c = site(b, x, z, 0.3);
       c.box([0.34, 0.04, 0.34], "dark", 0, 0.03, 0);
       c.post(0.04, 0.13, 0.42, 7, "orange", 0, 0.25, 0);

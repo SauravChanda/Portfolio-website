@@ -113,6 +113,8 @@ export interface View {
   /** The window, in it. */
   seen: Rect;
   phone: Phone;
+  /** Higher than it is wide, with shots of its own. */
+  upright: boolean;
 }
 
 /** Throws if WebGL is unavailable. */
@@ -122,11 +124,14 @@ export function createWorld(view: View, reducedMotion: boolean): World {
   const small = Math.min(view.seen.w, view.seen.h) < 600;
   /** Upright windows, phones and side panels included, use the upright framing. */
   let shape = view.frame.w / view.frame.h;
-  /** A phone on its side has shots of its own. */
   let flat = view.phone === "flat";
-  let mobile = !flat && shape < 1.05;
+  let mobile = view.upright;
   /** How many times as tall as the frame the whole picture is. */
   let taller = h / view.frame.h;
+  /** And how many times as wide. */
+  let wider = w / view.frame.w;
+  /** The window has another layout now: the next picture is simply there, without anyone walking or swinging round to it. */
+  let cut = false;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -353,7 +358,7 @@ export function createWorld(view: View, reducedMotion: boolean): World {
   const place = (f: number, raw: number) => {
     const i = Math.min(LAST - 1, Math.floor(f));
     const t = f - i;
-    const shotOf = (s: (typeof STOPS)[number]) => (flat ? s.flat : mobile ? s.mobile : s);
+    const shotOf = (s: (typeof STOPS)[number]) => (mobile ? s.mobile : s);
     const A = shotOf(STOPS[i]);
     const B = shotOf(STOPS[i + 1]);
     const x0 = stopX(i);
@@ -377,7 +382,7 @@ export function createWorld(view: View, reducedMotion: boolean): World {
       // It turns with the road, a little less than the spider does
       const way = -slant(sx) * 0.8;
       shotPos.set(shot.cam[0] * far, shot.cam[1] * far, shot.cam[2] * far).applyAxisAngle(UP, way);
-      shotLook.set(shot.look[0], shot.look[1] + (mobile ? 0.6 : 0), shot.look[2]).applyAxisAngle(UP, way);
+      shotLook.set(shot.look[0], shot.look[1] + (mobile ? 0.6 : flat ? 0.5 : 0), shot.look[2]).applyAxisAngle(UP, way);
       shotPos.x += sx;
       shotPos.z += sz;
       shotLook.x += sx;
@@ -399,7 +404,7 @@ export function createWorld(view: View, reducedMotion: boolean): World {
     }
     arm.subVectors(wantPos, wantLook).applyAxisAngle(UP, -turn);
     // Narrow windows step back so nothing falls off the side
-    stepBack = flat ? 1 + Math.max(0, 1.3 - shape) * 0.75 : mobile ? 1 + Math.max(0, 0.82 - shape) * 1.15 : 1 + Math.max(0, 1.6 - shape) * 0.55;
+    stepBack = flat ? 1.12 + Math.max(0, 1.3 - shape) * 0.75 : mobile ? 1 + Math.max(0, 0.82 - shape) * 1.15 : 1 + Math.max(0, 1.6 - shape) * 0.55;
     arm.multiplyScalar(stepBack);
     wantPos.addVectors(wantLook, arm);
     wantPos.y += lift;
@@ -506,14 +511,19 @@ export function createWorld(view: View, reducedMotion: boolean): World {
       elapsed += dt;
       const p = Math.max(0, Math.min(1, progress));
       const first = smooth < 0;
-      if (first) smooth = p;
+      const there = first || cut;
+      cut = false;
+      if (there) smooth = p;
       smooth += (p - smooth) * Math.min(1, dt * (reducedMotion ? 18 : 10));
       const raw = smooth * LAST;
       const f = holdAtStops(raw);
       const stop = Math.round(f);
 
-      if (first) track.set(walkTo(f)[0], 0, walkTo(f)[1]);
-      else {
+      if (there) {
+        track.set(walkTo(f)[0], 0, walkTo(f)[1]);
+        pace.set(0, 0, 0);
+        hurry = chase = 0;
+      } else {
         // Aim a touch ahead of the spider, by as much as the camera's own easing trails behind
         arm.subVectors(walker.position, was).divideScalar(Math.max(dt, 1e-3));
         pace.lerp(arm, Math.min(1, dt * 10));
@@ -525,15 +535,15 @@ export function createWorld(view: View, reducedMotion: boolean): World {
       // Set off slightly ahead of the spider and arrive exactly with it
       const at = walked(walker.position.x);
       const lead = lerp(walked(track.x), at, smoothstep(0.25, 0.6, at - Math.min(LAST - 1, Math.floor(at))));
-      const seen = first ? f : at;
-      place(first ? f : lead, raw);
+      const seen = there ? f : at;
+      place(there ? f : lead, raw);
       // In a hurry it is seen from one side, from a little further off, all the way: views that change with every stop it
       // rushes past would only be confusing
       if (hurry > 0.001) {
         const far = mobile ? 1.5 : 1;
         const [k, back] = [smoothstep(0, 0.6, hurry), pace.x < 0 ? -1 : 1];
         shotPos.set(-0.8 * back * far, 3.4 * far, 10.4 * far).add(track);
-        shotLook.set((mobile ? 0.45 : 1.5) * back, 1.5, -0.6).add(track);
+        shotLook.set((mobile ? 0.45 : 1.5) * back, flat ? 2.6 : 1.5, -0.6).add(track);
         wantPos.lerp(shotPos, k);
         wantLook.lerp(shotLook, k);
         wantFov = lerp(wantFov, 46, k);
@@ -548,8 +558,8 @@ export function createWorld(view: View, reducedMotion: boolean): World {
         const rush = Math.max(smoothstep(11, 24, fast), hurry > 0.3 ? smoothstep(0.35, 0.7, Math.abs(f - at)) : 0);
         hurry += (rush - hurry) * Math.min(1, dt * (rush > hurry ? 12 : 1.6));
       }
-      const ease = first ? 1 : Math.min(1, dt * lerp(9, 17, chase));
-      const swing = first ? 1 : Math.min(1, dt * lerp(lerp(9, 5.5, smoothstep(5, 10, fast)), 4, hurry));
+      const ease = there ? 1 : Math.min(1, dt * lerp(9, 17, chase));
+      const swing = there ? 1 : Math.min(1, dt * lerp(lerp(9, 5.5, smoothstep(5, 10, fast)), 4, hurry));
       camAt.lerp(track, ease);
       camOff.lerp(arm.subVectors(wantPos, track), swing);
       lookOff.lerp(arm.subVectors(wantLook, track), swing);
@@ -575,7 +585,7 @@ export function createWorld(view: View, reducedMotion: boolean): World {
         const el = Math.asin(arm.y / far);
         // It gives way less and less towards the end, instead of stopping dead
         const soft = (x: number, most: number) => most * Math.tanh(x / Math.max(0.05, most));
-        const half = Math.atan(Math.tan((lens * Math.PI) / 360) * shape);
+        const half = Math.atan(Math.tan((lens * Math.PI) / 360) * shape * wider);
         const most = (peek.side > 0 ? PEEK_SIDE.right : PEEK_SIDE.left)[stop];
         const side = peek.side > 0 ? soft(peek.side, Math.min(most, SEAM - half - az)) : soft(peek.side, Math.min(most, SEAM - half + az));
         const up = peek.up > 0 ? soft(peek.up, Math.max(0.05, PEEK.high - el)) : soft(peek.up, Math.max(0.05, el - PEEK.low));
@@ -716,7 +726,10 @@ export function createWorld(view: View, reducedMotion: boolean): World {
 
       const [wx, wz] = walkTo(f);
       const heading = STOPS[stop].heading;
-      if (first) walker.teleport(wx, wz, heading);
+      if (there) {
+        walker.teleport(wx, wz, heading);
+        was.copy(walker.position);
+      }
       now = Math.abs(f - stop) < 0.09 ? stop : -1;
       const play = stations.plays[stop];
       const job = { play, stop, there: 1 - smoothstep(0.04, 0.3, Math.abs(walked(walker.position.x) - stop)), aside: smoothstep(0, 0.5, near) };
@@ -760,8 +773,10 @@ export function createWorld(view: View, reducedMotion: boolean): World {
     resize(to) {
       shape = to.frame.w / to.frame.h;
       taller = to.h / to.frame.h;
+      wider = to.w / to.frame.w;
       flat = to.phone === "flat";
-      mobile = !flat && shape < 1.05;
+      if (mobile !== to.upright) cut = true;
+      mobile = to.upright;
       stations.setUpright(mobile);
       output.setSize(to.w, to.h, to.seen);
     },

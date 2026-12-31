@@ -285,8 +285,12 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     TAKES.forEach((k) => window.addEventListener(k, takeOver, { passive: true }));
     // On phones the page stands either at the scene or at its foot, and not in between
     let resting = 0;
+    /** Held at the scene until then, in ms: turning a phone moves the page, and more than once. */
+    let hold = 0;
     const rest = () => {
       window.clearTimeout(resting);
+      const top = pageTop();
+      if (performance.now() < hold && window.scrollY !== top) window.scrollTo({ top, behavior: "instant" });
       resting = window.setTimeout(() => {
         const top = pageTop();
         const foot = top + window.innerHeight * 0.5;
@@ -313,6 +317,10 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     // Turned on its side the page has another length. The visitor stays where he was on the walk
     const onResize = () => {
       if (phoneWalk) {
+        if (window.innerWidth !== wide && !down) {
+          hold = performance.now() + 1500;
+          [100, 300, 700, 1400].forEach((ms) => window.setTimeout(rest, ms));
+        }
         rest();
       } else if (window.innerWidth !== wide && !down) {
         const y = (at / LAST) * walkRoom();
@@ -489,8 +497,8 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   const onMeet = useCallback((live: boolean) => setAbout((v) => (v === "going" ? (live ? "live" : "plain") : v)), []);
   const closeAsk = useCallback(() => setAskOpen(false), []);
   const onLanded = useCallback(() => setLanded(true), []);
-  // Further down the page the bar is hidden behind the footer, so there is nothing to aim at
-  const sunTarget = () => (inFooter ? null : (routeRef.current?.sun() ?? null));
+  // Phones have no route bar, and further down the page it is hidden behind the footer
+  const sunTarget = () => (inFooter || phone ? null : (routeRef.current?.sun() ?? null));
 
   /** On phones, instead of the scroll. */
   const phoneWalkRef = useRef<PhoneWalk | null>(null);
@@ -648,7 +656,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       </button>
     </>
   );
-  const captionButton = "plate pointer-events-auto px-5 py-3 text-[15px] font-semibold leading-none";
+  const captionButton = "plate pointer-events-auto px-5 py-3.5 text-base font-semibold leading-none";
   const navItem = "whitespace-nowrap px-2.5 py-2 text-[15px] font-medium leading-none hover:text-gold min-[720px]:px-3.5";
 
   return (
@@ -677,9 +685,9 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         <button
           type="button"
           onClick={() => jumpToAct(0)}
-          className="plate plate-dark pointer-events-auto flex h-11 items-center px-4 font-title text-xl font-bold leading-none max-[359px]:px-2.5"
+          className="plate plate-dark pointer-events-auto flex h-11 items-center px-4 font-title text-[23px] leading-none max-[359px]:px-2.5"
         >
-          <span className="whitespace-nowrap pt-1">Saurav Chanda</span>
+          <span className="whitespace-nowrap pt-[3px]">Saurav Chanda</span>
         </button>
 
         <nav aria-label="Primary" className="plate plate-dark pointer-events-auto hidden h-11 items-center pl-2 sm:flex flat:!hidden">
@@ -751,63 +759,53 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         fullScreen={fullScreen}
       />
 
-      {/* Captions sit in the open sky, top left, and move with the scroll */}
-      <div className={`pointer-events-none fixed inset-x-0 top-[84px] z-20 px-5 transition-opacity duration-300 sm:top-[112px] sm:px-8 phone-caption ${
-          meeting || looking || (phone && (dial || mobileMenuOpen))  ? "opacity-0 [&_*]:!pointer-events-none" : ""
-        }`}>
-        <div className="relative">
-          {ACTS.map((act, i) => {
-            return (
-              <div
-                key={act.id}
-                ref={(el) => {
-                  captionRefs.current[i] = el;
-                }}
-                style={{ visibility: i === 0 ? "visible" : "hidden" }}
-                className="absolute inset-x-0 top-0 text-(--caption) transition-colors duration-1000 will-change-transform"
-              >
-                <SceneHeadline
-                  headline={act.headline}
-                  as={i === 0 ? "h1" : "h2"}
-                />
-                <p className="caption-text phone:hidden mt-3 max-w-[23em] text-balance text-[15px] font-medium leading-snug sm:mt-5 sm:text-lg">{act.text}</p>
-
-                <div className="mt-4 flex max-w-full flex-wrap gap-2.5 empty:hidden phone:hidden sm:mt-6">
-                  {act.more && (
-                    <button type="button" onClick={() => openMore(act.more!.opens)} className={`plate-orange ${captionButton}`}>
-                      {act.more.label}
-                    </button>
-                  )}
-                  {/* The cursor says what a click on the scene does. This is for people without a mouse: it shows only when tabbed to */}
-                  {live && (
-                    <button type="button" onClick={() => playRef.current?.()} className={`plate-cream sr-only focus-visible:not-sr-only focus-visible:!px-5 focus-visible:!py-3 ${captionButton}`}>
-                      {act.play}
-                    </button>
-                  )}
-                </div>
+      {/* The words lie on the ground before the scene, and move with the scroll. They all share one place */}
+      <div className={`words ${inFooter || meeting || looking || (phone && (dial || mobileMenuOpen || asking)) ? "opacity-0 [&_*]:!pointer-events-none" : ""}`}>
+        <div className="grid">
+          {ACTS.map((act, i) => (
+            <div
+              key={act.id}
+              ref={(el) => {
+                captionRefs.current[i] = el;
+              }}
+              style={{ visibility: i === 0 ? "visible" : "hidden" }}
+              className="col-start-1 row-start-1 self-end will-change-transform"
+            >
+              <SceneHeadline headline={act.headline} as={i === 0 ? "h1" : "h2"} />
+              <p className="scene-text">{act.text}</p>
+              <div className="mt-5 flex flex-wrap gap-2.5 empty:hidden phone:hidden">
+                {act.more && (
+                  <button type="button" onClick={() => openMore(act.more!.opens)} className={`plate-orange ${captionButton}`}>
+                    {act.more.label}
+                  </button>
+                )}
+                {/* The cursor says what a click on the scene does. This is for people without a mouse: it shows only when tabbed to */}
+                {live && (
+                  <button type="button" onClick={() => playRef.current?.()} className={`plate-cream sr-only focus-visible:not-sr-only focus-visible:!px-5 focus-visible:!py-3 ${captionButton}`}>
+                    {act.play}
+                  </button>
+                )}
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
+        <PhoneDock
+          stops={ACTS}
+          active={activeAct}
+          onGo={(by) => {
+            // Pressed again on the way, it counts from where it is going
+            const next = (phoneWalkRef.current?.goal ?? activeAct) + by;
+            if (next > LAST) goToEnd();
+            else jumpToAct(Math.max(0, next));
+          }}
+          onWeather={offering ? () => setAskTapped(true) : null}
+          onMore={() => ACTS[activeAct].more && openMore(ACTS[activeAct].more.opens)}
+        />
       </div>
 
       <CursorSays />
       {landed && !meeting && !panelOpen && !dial && !mobileMenuOpen && <SoundNote waiting={sound.waiting && soundOn} />}
-      <PhoneDock
-        stops={ACTS}
-        active={activeAct}
-        hidden={inFooter || meeting || (phone && (mobileMenuOpen || dial !== null || asking))}
-        onGo={(by) => {
-          // Pressed again on the way, it counts from where it is going
-          const next = (phoneWalkRef.current?.goal ?? activeAct) + by;
-          if (next > LAST) goToEnd();
-          else jumpToAct(Math.max(0, next));
-        }}
-        onWeather={offering ? () => setAskTapped(true) : null}
-        onMore={() => ACTS[activeAct].more && openMore(ACTS[activeAct].more.opens)}
-      >
-        <RouteBar ref={routeRef} stops={ACTS} active={activeAct} hidden={inFooter || meeting} sunUp={landed} onJump={jumpToAct} onSun={() => toggleDial("time")} />
-      </PhoneDock>
+      <RouteBar ref={routeRef} stops={ACTS} active={activeAct} hidden={inFooter || meeting} sunUp={landed} onJump={jumpToAct} onSun={() => toggleDial("time")} />
       <ScrollWheel ref={wheelRef} hidden={inFooter || meeting} idle={landed && !walked} onDrag={onWheelDrag} />
       {landed && !walked && !meeting && !panelOpen && !mobileMenuOpen && (
         <p ref={noteRef} className="scroll-note">

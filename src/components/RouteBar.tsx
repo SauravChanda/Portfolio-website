@@ -32,9 +32,11 @@ interface RouteBarProps {
   onJump: (stop: number) => void;
   /** Clicking the sun opens the dial that sets the time of day. */
   onSun: () => void;
+  /** On phones a finger can slide along it, from 0 to 1. */
+  onScrub: (p: number) => void;
 }
 
-export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: RouteBarProps) {
+export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun, onScrub }: RouteBarProps) {
   const litRef = useRef<HTMLDivElement | null>(null);
   const sunRef = useRef<HTMLSpanElement | null>(null);
   const sunButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -54,6 +56,8 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
   useImperativeHandle(ref, () => ({ setProgress, sun: () => sunRef.current }));
   useEffect(() => setProgress(0), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Where the finger came down, and whether it has moved since. */
+  const slide = useRef<{ id: number; x: number; far: boolean } | null>(null);
   const layer = "pixel-art absolute inset-0";
   return (
     <nav
@@ -61,6 +65,20 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
       className={`route fixed bottom-3 z-30 -translate-x-1/2 transition-opacity duration-300 sm:bottom-4 ${
         hidden ? "pointer-events-none opacity-0" : ""
       }`}
+      onPointerDown={(e) => {
+        if (e.pointerType !== "mouse") slide.current = { id: e.pointerId, x: e.clientX, far: false };
+      }}
+      onPointerMove={(e) => {
+        const s = slide.current;
+        if (s?.id !== e.pointerId) return;
+        if (!s.far && Math.abs(e.clientX - s.x) < 8) return;
+        if (!s.far) e.currentTarget.setPointerCapture(e.pointerId);
+        s.far = true;
+        const r = e.currentTarget.getBoundingClientRect();
+        onScrub(Math.min(1, Math.max(0, ((e.clientX - r.left) / r.width - FIRST / WIDTH) / ((LAST - FIRST) / WIDTH))));
+      }}
+      onPointerUp={() => (slide.current = null)}
+      onPointerCancel={() => (slide.current = null)}
     >
       <div aria-hidden="true" className="relative h-[calc(var(--px)*18)] overflow-hidden">
         <div className={`${layer} bg-[image:var(--art-ahead)]`} />
@@ -70,7 +88,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
           <div className={`${layer} route-view bg-[image:var(--art-strip-land)] [[data-ground=snow]_&]:bg-[image:var(--art-strip-snow)]`} />
         </div>
       </div>
-      <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${stops.length}, 1fr)` }}>
+      <div className="absolute inset-0 grid phone:-bottom-2" style={{ gridTemplateColumns: `repeat(${stops.length}, 1fr)` }}>
         {stops.map((stop, i) => (
           <button
             key={stop.id}
@@ -86,7 +104,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
             }`}
           >
             {/* On a phone there is only room for the name of the stop you are at */}
-            <span className={`whitespace-nowrap ${i === active ? "" : "max-[719px]:opacity-0"}`}>{stop.label}</span>
+            <span className={`whitespace-nowrap phone:sr-only ${i === active ? "" : "max-[719px]:opacity-0"}`}>{stop.label}</span>
           </button>
         ))}
       </div>
@@ -96,7 +114,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
         onClick={onSun}
         data-says="Change the time of day"
         aria-label="Change the time of day"
-        className="absolute top-0 h-[calc(var(--px)*12)] w-9 -translate-x-1/2 focus-visible:-outline-offset-4"
+        className="absolute top-0 h-[calc(var(--px)*12)] w-9 -translate-x-1/2 focus-visible:-outline-offset-4 phone:hidden"
       />
     </nav>
   );

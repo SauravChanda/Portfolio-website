@@ -69,7 +69,7 @@ export function PlaceField() {
       const under = window.innerHeight - seen.height - seen.offsetTop;
       const foot = parseFloat(getComputedStyle(panel).bottom);
       const over = seen.scale < 1.05 && under > 120 ? under - foot + 8 : 0;
-      panel.style.translate = over > 0 ? `0 ${-Math.round(over)}px` : "";
+      panel.style.setProperty("--lift", `${-Math.max(0, Math.round(over))}px`);
     };
     fit();
     seen.addEventListener("resize", fit);
@@ -77,7 +77,7 @@ export function PlaceField() {
     return () => {
       seen.removeEventListener("resize", fit);
       seen.removeEventListener("scroll", fit);
-      panel.style.translate = "";
+      panel.style.removeProperty("--lift");
     };
   }, [typing, found]);
 

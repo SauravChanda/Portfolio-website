@@ -175,12 +175,12 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <section
       aria-label="Weather"
-      className="time-panel fixed z-40 p-3 text-stencil"
+      className="time-panel fixed z-40 p-3 text-stencil flat:grid flat:grid-cols-[213px_213px] flat:content-start flat:gap-x-4"
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
     >
-      <div className="mb-2 flex h-8 items-center pl-1 pr-8">
+      <div className="mb-2 flex h-8 items-center pl-1 pr-8 flat:col-start-2">
         <span className="pt-0.5 font-title text-xl font-bold leading-none">{name}</span>
       </div>
       <div
@@ -192,7 +192,7 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
         aria-valuemax={100}
         aria-valuenow={Math.round(strength * 100)}
         aria-valuetext={name}
-        className="can-grab touch-none outline-none"
+        className="can-grab touch-none outline-none flat:col-start-1 flat:row-span-4 flat:row-start-1"
         style={{ width: W * PX, height: H * PX }}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -207,7 +207,7 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
       >
         <canvas ref={canvasRef} width={W} height={H} className="pixel-art h-full w-full" />
       </div>
-      <div role="group" aria-label="Kind of weather" className="mt-2 flex justify-between">
+      <div role="group" aria-label="Kind of weather" className="mt-2 flex justify-between flat:col-start-2">
         {WEATHERS.map((w) => (
           <button
             key={w}
@@ -223,7 +223,9 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
           </button>
         ))}
       </div>
-      <PlaceField />
+      <div className="flat:col-start-2">
+        <PlaceField />
+      </div>
       <button
         type="button"
         onClick={onClose}

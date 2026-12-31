@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { buildLookup, createTones, PALETTE, PALETTE_SIZE, PALETTE_WOOD, TONES } from "@/lib/world/palette";
 import { bendGlsl } from "@/lib/world/road";
+import type { Rect } from "@/lib/phone";
 import type { Skies } from "@/lib/world/weather";
 
 /**
@@ -19,6 +20,8 @@ import type { Skies } from "@/lib/world/weather";
 
 /** Roughly how many art pixels fill the window. Lower means chunkier. */
 const ART_PIXELS = 190_000;
+/** The longest wait for the shaders, in ms. After that the first picture has to wait for them itself. */
+const PATIENCE = 8000;
 /** How dark outlines are, 0 to 1. */
 const OUTLINE = 0.92;
 /** How much edges catch the light, 0 to 1. */
@@ -734,9 +737,12 @@ export interface Air {
 }
 
 export interface PixelRenderer {
-  setSize: (w: number, h: number) => void;
+  /** The size of the picture, and the part of it that is in the window. Nothing else is drawn. */
+  setSize: (w: number, h: number, seen: Rect) => void;
   /** Builds and loads all that is visible in the scene now, without showing it. */
   warm: () => Promise<void>;
+  /** Has the shaders made for the lights that are visible now, and does not wait for them. */
+  compile: () => void;
   render: (air: Air) => void;
   dispose: () => void;
 }
@@ -902,10 +908,10 @@ export function createPixelRenderer(
   marking.uniforms.tSurface.value = art.textures[1];
 
   return {
-    setSize(w, h) {
+    setSize(w, h, seen) {
       // Whole device pixels per art pixel, so every block is exactly the same size
       const dpr = window.devicePixelRatio || 1;
-      const block = Math.max(2, Math.round(Math.sqrt((w * h * dpr * dpr) / ART_PIXELS)));
+      const block = Math.max(2, Math.round(Math.sqrt((seen.w * seen.h * dpr * dpr) / ART_PIXELS)));
       const size = block / dpr;
       const aw = Math.ceil(w / size);
       const ah = Math.ceil(h / size);
@@ -918,14 +924,45 @@ export function createPixelRenderer(
       shade.setSize(aw, ah);
       painted.setSize(aw, ah);
       glows.forEach((pair, i) => pair.forEach((g) => g.setSize(Math.ceil(aw / 2 ** (i + 1)), Math.ceil(ah / 2 ** (i + 1)))));
+      const [left, right] = [Math.floor(seen.x / size), Math.ceil((seen.x + seen.w) / size)];
+      const [low, high] = [ah - Math.ceil((seen.y + seen.h) / size), ah - Math.floor(seen.y / size)];
+      const only = (target: THREE.WebGLRenderTarget, scale: number) => {
+        // A little over the edge, for what the light spreads and the outlines look at
+        const over = 4;
+        const x = Math.max(0, Math.floor((left - over) * scale));
+        const y = Math.max(0, Math.floor((low - over) * scale));
+        target.scissorTest = true;
+        target.scissor.set(x, y, Math.min(target.width, Math.ceil((right + over) * scale)) - x, Math.min(target.height, Math.ceil((high + over) * scale)) - y);
+      };
+      [color, normals].forEach((t) => only(t, 2));
+      [art, shade, painted].forEach((t) => only(t, 1));
+      glows.forEach((pair, i) => pair.forEach((g) => only(g, 1 / 2 ** (i + 1))));
+      renderer.setScissorTest(true);
+      renderer.setScissor(Math.max(0, left), Math.max(0, low), Math.min(aw, right) - Math.max(0, left), Math.min(ah, high) - Math.max(0, low));
       texel.value.set(1 / aw, 1 / ah);
       camera.aspect = aw / ah;
       camera.updateProjectionMatrix();
     },
-    async warm() {
-      // Browsers that can will do the slow part, the shaders, side by side and without holding up the page
+    compile() {
       renderer.setRenderTarget(color);
-      await renderer.compileAsync(scene, camera);
+      renderer.compile(scene, camera);
+      renderer.setRenderTarget(null);
+    },
+    async warm() {
+      // Browsers that can will do the slow part, the shaders, side by side and without holding up the page. The passes
+      // over the whole picture are the longest of them, so they start along with the rest
+      renderer.setRenderTarget(color);
+      renderer.compile(scene, camera);
+      // Shaped like the quad that draws them, or each would be made a second time
+      const sheet = new THREE.PlaneGeometry(2, 2).deleteAttribute("normal");
+      const passes = new THREE.Mesh(sheet, [resolveMat, shadeMat, paintMat, shiningMat, spreadMat, finishMat]);
+      renderer.setRenderTarget(art);
+      renderer.compile(passes, camera);
+      renderer.setRenderTarget(null);
+      // Some phones never say that they are done, so this does not wait for ever
+      const until = performance.now() + PATIENCE;
+      const made = () => (renderer.info.programs ?? []).every((p) => (p as unknown as { isReady: () => boolean }).isReady());
+      while (!made() && performance.now() < until) await new Promise((r) => setTimeout(r, 25));
       // Shadows are drawn with a version for whatever was drawn last, so both orders have to come by
       surfaces();
       surfaces();

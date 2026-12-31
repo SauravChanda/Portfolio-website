@@ -71,13 +71,13 @@ export function PaperCaseStudyDrawer({ study, onClose }: PaperCaseStudyDrawerPro
 
         {still ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={still} alt="" width={1280} height={560} className="block aspect-[16/7] w-full border-b-4 border-verdigris object-cover" />
+          <img src={still} alt="" width={1280} height={560} className="block aspect-[16/7] w-full flat:hidden border-b-4 border-verdigris object-cover" />
         ) : (
           <div className="h-16" />
         )}
 
         <div className="px-5 pt-7 pb-14 sm:px-9">
-          <h2 className="headline text-[48px] sm:text-[72px]">{study.title}</h2>
+          <h2 className="headline text-[48px] sm:text-[72px] flat:!text-[48px]">{study.title}</h2>
           <p className="mt-3 text-lg font-semibold leading-snug">{study.headlineMetric}</p>
           <p className="mt-1 text-base text-ink-soft">
             {[study.role, study.period].filter(Boolean).join(", ")}

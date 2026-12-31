@@ -3,15 +3,20 @@
 import Link from "next/link";
 import { X } from "lucide-react";
 import { useEffect } from "react";
+import { phoneLayout } from "@/lib/phone";
 import { PORTFOLIO, type CaseStudy } from "@/data/portfolio";
 
 /** Wide windows get the details at the side, narrow ones a sheet at the bottom. The rest is for the pilot himself. */
 const SIDE = 600;
 const SHEET = 0.56;
 const WIDE = 1024;
+/** The share of the width that they get on a phone on its side. */
+const FLAT = 0.58;
 
 /** The part of the window that stays free, for the camera to put him in. */
 export function roomBesideAbout(vw: number, vh: number) {
+  // On its side a phone has no height for a sheet, but plenty of room beside him
+  if (phoneLayout(vw, vh) === "flat") return { x: -FLAT, y: 0, w: 1 - FLAT, h: 1 };
   if (vw >= WIDE) return { x: -SIDE / vw, y: 0, w: (vw - SIDE) / vw, h: 1 };
   // On a low, wide phone there is no room above a sheet worth having, so it gets a little more
   const h = Math.max(1 - SHEET, Math.min(0.6, 250 / vh));
@@ -78,12 +83,12 @@ export function AboutDrawer({ open, live, onClose, onOpenAgents, onInspectStudy 
             alt="Saurav in his cab, waving"
             width={1280}
             height={560}
-            className="block aspect-[16/7] w-full border-b-4 border-verdigris object-cover"
+            className="block aspect-[16/7] w-full flat:hidden border-b-4 border-verdigris object-cover"
           />
         )}
 
         <div className="px-5 pt-7 pb-14 sm:px-9">
-          <h2 className="headline text-[48px] sm:text-[72px]">{about.title}</h2>
+          <h2 className="headline text-[48px] sm:text-[72px] flat:!text-[48px]">{about.title}</h2>
           {about.intro.map((p, i) => (
             <p key={p} className={i === 0 ? "mt-4 text-xl font-semibold leading-snug" : "mt-4 text-[17px] leading-relaxed"}>
               {p}

@@ -47,10 +47,10 @@ export function AgentsDrawer({ open, onClose, onInspectStudy }: AgentsDrawerProp
           <X className="h-5 w-5" />
         </button>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/stills/agents.webp" alt="" width={1280} height={560} className="block aspect-[16/7] w-full border-b-4 border-verdigris object-cover" />
+        <img src="/stills/agents.webp" alt="" width={1280} height={560} className="block aspect-[16/7] w-full flat:hidden border-b-4 border-verdigris object-cover" />
 
         <div className="px-5 pt-7 pb-14 sm:px-9">
-          <h2 className="headline text-[48px] sm:text-[72px]">{now.title}</h2>
+          <h2 className="headline text-[48px] sm:text-[72px] flat:!text-[48px]">{now.title}</h2>
           <p className="mt-4 text-xl font-semibold leading-snug">{now.intro}</p>
           <dl className="mt-8 border-t-2 border-[#dcc498]">
             {now.topics.map((t) => (

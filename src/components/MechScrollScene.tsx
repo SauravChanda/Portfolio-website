@@ -6,7 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { dayNow } from "@/lib/world/clock";
 import { skiesNow } from "@/lib/weather";
 import { SAYS_CHANGED } from "@/components/CursorSays";
-import { createWorld, type Room, type World } from "@/lib/world/create-world";
+import { FlatScene } from "@/components/WorkbenchPreloader";
+import { framing, phoneLayout } from "@/lib/phone";
+import { createWorld, type View, type Room, type World } from "@/lib/world/create-world";
 
 /** What the cursor says where there is nothing to click, until the visitor has tried it or has had this long to read it, in seconds. */
 const LOOK_AROUND = { says: "Drag to look around", for: 5 };
@@ -36,12 +38,28 @@ interface MechScrollSceneProps {
   onLook: (looking: boolean) => void;
 }
 
+/** Puts the middle of the frame in the middle of a picture that covers the window, on whole screen dots. */
+function viewOf(w: number, h: number, sure: number, dock: DOMRect | null): View {
+  const f = framing(w, sure, dock);
+  const [cx, cy] = [f.x + f.w / 2, f.y + f.h / 2];
+  const dot = (v: number) => Math.round(v * window.devicePixelRatio) / window.devicePixelRatio;
+  const [half, tall] = [Math.max(cx, w - cx), Math.max(cy, h - cy)];
+  return { w: half * 2, h: tall * 2, frame: f, seen: { x: dot(half - cx), y: dot(tall - cy), w, h }, phone: phoneLayout(w, sure) };
+}
+
+/** However slow the phone, after this long the page opens, in ms. The 3D world comes in when it is ready. */
+const OPENS = 12000;
+
 /** At the start the pilot waves once, after this many seconds and for this long. */
 const HELLO = { after: 4, lasts: 2.6 };
 
 /** Runs the 3D world behind the page and feeds it scroll, pointer and clicks. */
 export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef, onPilotClick, meeting, room, onMeet, onLook }: MechScrollSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  /** As tall as the window is with the browser's own bars in view. */
+  const seenRef = useRef<HTMLSpanElement | null>(null);
+  /** The size of the picture now, and where the window is in it. */
+  const layout = useRef<() => View>(() => viewOf(1, 1, 1, null));
   const [failed, setFailed] = useState(false);
   /** Bumped to rebuild the scene if the graphics card drops it. */
   const [attempt, setAttempt] = useState(0);
@@ -73,7 +91,14 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
       onMeetRef.current(false);
       return;
     }
-    const aim = () => world.focus(roomRef.current(window.innerWidth, window.innerHeight));
+    const aim = () => {
+      const { w, h, frame, seen } = layout.current();
+      const [vw, vh] = [window.innerWidth, seenRef.current?.clientHeight || window.innerHeight];
+      const free = roomRef.current(vw, vh);
+      // From the window to the frame that the camera goes by
+      const [x, y] = [((free.x + 1) / 2) * vw + seen.x - w / 2, ((1 - free.y) / 2) * vh + seen.y - h / 2];
+      world.focus({ x: (x / frame.w) * 2, y: (-y / frame.h) * 2, w: (free.w * vw) / frame.w, h: (free.h * vh) / frame.h });
+    };
     aim();
     window.addEventListener("resize", aim);
     return () => window.removeEventListener("resize", aim);
@@ -85,6 +110,13 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
   }, []);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  /** There is something to see. */
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => !shows.current && onReadyRef.current(false), OPENS);
+    return () => window.clearTimeout(id);
+  }, []);
+  const shows = useRef(false);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -92,9 +124,14 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
     let world: World | null = null;
     let raf = 0;
     let retry = 0;
+    let lamps = 0;
     let cancelled = false;
     const cleanups: (() => void)[] = [];
 
+    const giveUp = () => {
+      setFailed(true);
+      onReadyRef.current(false);
+    };
     const start = async () => {
       // Signs and screens are drawn onto textures, so their fonts have to be there first.
       await Promise.race([
@@ -107,16 +144,29 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         container.clientWidth || window.innerWidth,
         container.clientHeight || window.innerHeight,
       ] as const;
+      const dock = document.querySelector(".dock");
+      let view: View;
+      const measure = () => {
+        const [cw, ch] = size();
+        return (view = viewOf(cw, ch, Math.min(ch, seenRef.current?.clientHeight || ch), dock?.getBoundingClientRect() ?? null));
+      };
+      layout.current = measure;
       try {
-        world = createWorld(...size(), window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        world = createWorld(measure(), window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       } catch {
-        setFailed(true);
-        onReadyRef.current(false);
+        giveUp();
         return;
       }
       const w = world;
-      worldRef.current = w;
       container.replaceChildren(w.canvas);
+      const hang = () => {
+        w.canvas.style.position = "absolute";
+        w.canvas.style.left = `${-view.seen.x}px`;
+        w.canvas.style.top = `${-view.seen.y}px`;
+      };
+      hang();
+      /** From a place in the picture, -1 to 1, to one in the window. */
+      const inWindow = (p: { x: number; y: number }) => [((p.x + 1) / 2) * view.w - view.seen.x, ((1 - p.y) / 2) * view.h - view.seen.y] as const;
 
       const at = (e: MouseEvent) => {
         const r = w.canvas.getBoundingClientRect();
@@ -222,7 +272,13 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         e.stopPropagation();
       };
       const onClick = (e: MouseEvent) => w.click(...at(e));
-      const onResize = () => w.resize(...size());
+      const onResize = () => {
+        w.resize(measure());
+        hang();
+      };
+      // The dock is as tall as its words, which the fonts and the width decide
+      const grown = new ResizeObserver(onResize);
+      if (dock) grown.observe(dock);
       window.addEventListener("pointermove", onMove, { passive: true });
       window.addEventListener("pointerdown", onDown, { passive: true });
       window.addEventListener("pointerup", onUp);
@@ -237,8 +293,11 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
       const onLost = (e: Event) => {
         e.preventDefault();
         cancelAnimationFrame(raf);
+        window.clearTimeout(lamps);
+        shows.current = false;
+        setDrawn(false);
         if (attempt < 3) retry = window.setTimeout(() => setAttempt((n) => n + 1), 600);
-        else setFailed(true);
+        else giveUp();
       };
       w.canvas.addEventListener("webglcontextlost", onLost);
       cleanups.push(
@@ -255,12 +314,14 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         letGo,
         () => w.canvas.removeEventListener("click", onClick),
         () => window.removeEventListener("resize", onResize),
+        () => grown.disconnect(),
         () => w.canvas.removeEventListener("webglcontextlost", onLost)
       );
 
       // Behind the loading screen, so that scrolling never has to wait for it
       await w.prepare().catch(() => undefined);
       if (cancelled) return;
+      worldRef.current = w;
 
       let last = performance.now();
       let ready = false;
@@ -289,14 +350,14 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         // The button lies over the cab, wherever that is in the picture
         const spot = spotRef.current;
         if (spot) {
-          const [vw, vh] = size();
           const at = w.pilot();
-          const s = Math.max(44, Math.round(at.size * vh));
+          const [x, y] = inWindow(at);
+          const s = Math.max(44, Math.round(at.size * view.h));
           if (Math.abs(s - wide) > 1) {
             wide = s;
             spot.style.width = spot.style.height = `${s}px`;
           }
-          spot.style.transform = `translate(${(((at.x + 1) / 2) * vw - s / 2).toFixed(1)}px, ${(((1 - at.y) / 2) * vh - s * 0.5).toFixed(1)}px)`;
+          spot.style.transform = `translate(${(x - s / 2).toFixed(1)}px, ${(y - s / 2).toFixed(1)}px)`;
           spot.style.visibility = covered || meetingRef.current ? "hidden" : "visible";
         }
         // Touch screens have no cursor, so a hand shows where to tap
@@ -305,9 +366,8 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
           const at = covered || meetingRef.current ? null : w.tap();
           hand.classList.toggle("tapping", at !== null);
           if (at) {
-            const [vw, vh] = size();
-            const x = Math.min(((at.x + 1) / 2) * vw, vw - (HAND.wide - HAND.tip + 1) * 2);
-            hand.style.translate = `${Math.round(x - HAND.tip * 2)}px ${Math.round(((1 - at.y) / 2) * vh)}px`;
+            const [x, y] = inWindow(at);
+            hand.style.translate = `${Math.round(Math.min(x, view.seen.w - (HAND.wide - HAND.tip + 1) * 2) - HAND.tip * 2)}px ${Math.round(y)}px`;
           }
         }
         // The details come in as the camera settles, and he waves while they do
@@ -357,9 +417,11 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
             window.dispatchEvent(new Event(SAYS_CHANGED));
           }
         }
-        if (!ready) {
-          ready = true;
+        if (!ready && !w.canvas.getContext("webgl2")?.isContextLost()) {
+          ready = shows.current = true;
+          setDrawn(true);
           onReadyRef.current(true);
+          lamps = window.setTimeout(() => w.prepareLamps(), 6000);
         }
       };
       raf = requestAnimationFrame(loop);
@@ -369,6 +431,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
     return () => {
       cancelled = true;
       window.clearTimeout(retry);
+      window.clearTimeout(lamps);
       cancelAnimationFrame(raf);
       cleanups.forEach((f) => f());
       world?.dispose();
@@ -379,17 +442,25 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
 
   if (failed) {
     return (
-      <div className="fixed inset-0 bg-gradient-to-b from-[#b3c8bb] to-[#c8a16d]" aria-hidden="true" />
+      <div className="scene-box bg-(--loader-sky)">
+        <FlatScene />
+      </div>
     );
   }
 
   return (
     <>
+      {!drawn && (
+        <div className="scene-box bg-(--loader-sky)">
+          <FlatScene />
+        </div>
+      )}
+      <span ref={seenRef} aria-hidden="true" className="invisible fixed top-0 left-0 h-[100svh] w-0" />
       <div
         ref={containerRef}
         role="img"
         aria-label="A pixel-art walking machine with Saurav at the controls goes from tea hills, past a lake, to a cabin among pines"
-        className="fixed inset-0 h-[100svh] w-screen touch-pan-y touch-pinch-zoom overflow-hidden bg-[#b3c8bb]"
+        className={`scene-box touch-pan-y touch-pinch-zoom ${drawn ? "" : "opacity-0"}`}
       />
       <span ref={lookRef} aria-hidden="true" className="look-arrows">
         <i className="pixel-art" />

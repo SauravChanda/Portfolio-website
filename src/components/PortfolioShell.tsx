@@ -12,6 +12,8 @@ import { MechScrollScene } from "@/components/MechScrollScene";
 import { PaperCaseStudyDrawer } from "@/components/PaperCaseStudyDrawer";
 import { PaperMcpDrawer } from "@/components/PaperMcpDrawer";
 import { HEADLINES, SceneHeadline, type Headline } from "@/components/SceneHeadline";
+import { PhoneDock } from "@/components/PhoneDock";
+import { PhoneMenu } from "@/components/PhoneMenu";
 import { RouteBar, type RouteBarHandle } from "@/components/RouteBar";
 import { PixelIcon } from "@/components/PixelIcon";
 import { ScrollWheel, type ScrollWheelHandle } from "@/components/ScrollWheel";
@@ -28,6 +30,7 @@ import { PORTFOLIO, type CaseStudy } from "@/data/portfolio";
 import { cue } from "@/lib/sound/cues";
 import { audible, muffle, soundHere, toggleSound, useSound, walkedTo } from "@/lib/sound/sound";
 import { createScrollSettle, SOLID } from "@/lib/scroll-settle";
+import { phoneLayout } from "@/lib/phone";
 import { keepWeatherFresh, startWeather, useWeather, weatherKind } from "@/lib/weather";
 import { clockText, dayNow, HOUR_PICKED, hourNow, showTime } from "@/lib/world/clock";
 
@@ -112,6 +115,8 @@ const ACTS: Act[] = [
   },
 ];
 const LAST = ACTS.length - 1;
+/** In one word each, for the menu on phones. */
+const WEATHER_NAMES = { clear: "Clear", cloudy: "Cloudy", fog: "Fog", rain: "Rain", snow: "Snow", storm: "Storm" } as const;
 /** Extra scrolling on the last stop, after the walk has ended and before the footer slides in. */
 const LINGER_VH = 100;
 
@@ -149,6 +154,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   const weather = weatherKind();
   /** The card that offers the visitor's own weather. It stays away from the start, which is busy enough. */
   const [askOpen, setAskOpen] = useState(false);
+  const [askTapped, setAskTapped] = useState(false);
   const mayAsk = useRef<Promise<boolean> | null>(null);
 
   /** Scrolling here moves the walk. The linger below it does not. */
@@ -165,6 +171,15 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   const wheelRef = useRef<ScrollWheelHandle | null>(null);
   /** The visitor has found out what scrolling does. */
   const [walked, setWalked] = useState(false);
+
+  /** Whether this is a phone, once that is known. The styles do most of the work, see globals.css. */
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const look = () => setPhone(phoneLayout(window.innerWidth, window.innerHeight) !== null);
+    look();
+    window.addEventListener("resize", look);
+    return () => window.removeEventListener("resize", look);
+  }, []);
 
   // Scroll drives the walk, the captions and the route marker together
   useEffect(() => {
@@ -193,8 +208,10 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     /** How far the page has been scrolled, in stops, and whether it is down at the footer. */
     let at = 0;
     let down = false;
+    let wide = window.innerWidth;
     const update = () => {
-      if (!trackRef.current) return;
+      // The page has been turned, and will be put back in place first
+      if (!trackRef.current || window.innerWidth !== wide) return;
       const room = walkRoom();
       const y = window.scrollY;
       const p = Math.max(0, Math.min(1, y / room));
@@ -249,13 +266,25 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     };
     const TAKES = ["wheel", "touchmove", "keydown"] as const;
     TAKES.forEach((k) => window.addEventListener(k, takeOver, { passive: true }));
+    // Turned on its side the page has another length. The visitor stays where he was on the walk
+    const onResize = () => {
+      if (window.innerWidth !== wide && !down) {
+        const y = (at / LAST) * walkRoom();
+        if (lenisRef.current) {
+          lenisRef.current.resize();
+          lenisRef.current.scrollTo(y, { immediate: true, force: true });
+        } else window.scrollTo({ top: y });
+      }
+      wide = window.innerWidth;
+      update();
+    };
     window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+    window.addEventListener("resize", onResize);
     return () => {
       cancelAnimationFrame(words);
       TAKES.forEach((k) => window.removeEventListener(k, takeOver));
       window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      window.removeEventListener("resize", onResize);
       cancelAnimationFrame(raf);
       settleRef.current?.destroy();
       settleRef.current = null;
@@ -298,6 +327,11 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       window.clearTimeout(id);
     };
   }, [landed]);
+
+  // What shows past the edges of the page, as under the bars of a phone's browser: ground while walking, bark at the end
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-walking", !inFooter && viewMode !== "agent");
+  }, [inFooter, viewMode]);
 
   // Start the plain text version from its first line
   useEffect(() => {
@@ -394,7 +428,10 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   }, [dial, closeDial]);
   const closeAbout = useCallback(() => setAbout(null), []);
   // Down at the footer the 3D world is out of sight, so there is nothing to swing round
-  const openAbout = useCallback(() => setAbout((v) => v ?? (inFooter ? "plain" : "going")), [inFooter]);
+  const openAbout = useCallback(() => {
+    setMobileMenuOpen(false);
+    setAbout((v) => v ?? (inFooter ? "plain" : "going"));
+  }, [inFooter]);
   const onMeet = useCallback((live: boolean) => setAbout((v) => (v === "going" ? (live ? "live" : "plain") : v)), []);
   const closeAsk = useCallback(() => setAskOpen(false), []);
   const onLanded = useCallback(() => setLanded(true), []);
@@ -415,6 +452,25 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     if (far < 0.05 && Math.abs(lenis.scroll - y) < 2) return;
     jumpRef.current = i;
     lenis.scrollTo(y, { duration: 1.5 + 0.95 * Math.max(0.2, far), easing: (t) => 0.3 * t + 0.7 * t * t * (3 - 2 * t) });
+  }, []);
+
+  /** Down to the foot of the page, with the ways to reach him. */
+  const goToEnd = useCallback(() => {
+    setMobileMenuOpen(false);
+    settleRef.current?.skip();
+    const y = window.scrollY + (document.querySelector("footer")?.getBoundingClientRect().top ?? 0);
+    if (lenisRef.current) lenisRef.current.scrollTo(y, { duration: 1.6 });
+    else window.scrollTo({ top: y });
+  }, []);
+  const closeMenu = useCallback(() => setMobileMenuOpen(false), []);
+  /** A finger that slides along the route takes the walk with it. */
+  const scrub = useCallback((p: number) => {
+    const track = trackRef.current;
+    if (!track) return;
+    jumpRef.current = -1;
+    const y = p * Math.max(1, track.offsetHeight - window.innerHeight);
+    if (lenisRef.current) lenisRef.current.scrollTo(y, { immediate: true });
+    else window.scrollTo({ top: y });
   }, []);
 
   const noteRef = useRef<HTMLParagraphElement | null>(null);
@@ -469,6 +525,17 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     else openStudy(what);
   };
 
+  /** On phones the question first only makes itself known, since it takes the place of the controls. */
+  const mayOffer = askOpen && (!where || where.mine) && activeAct > 0 && !dial && !inFooter && !panelOpen && !mobileMenuOpen;
+  const offering = mayOffer && phone && !askTapped;
+  const asking = mayOffer && !offering;
+  // Left alone, it goes away again
+  useEffect(() => {
+    if (!offering) return;
+    const id = window.setTimeout(() => setAskOpen(false), 15000);
+    return () => window.clearTimeout(id);
+  }, [offering]);
+
   if (viewMode === "agent") {
     return (
       <div className="min-h-screen bg-bark text-stencil">
@@ -479,7 +546,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
 
   const lift = "transition-transform duration-150 group-hover:-translate-y-[3px]";
   const weatherName = picked || !report ? weather : `${report.name}, ${report.temperature}${where && !where.mine ? ` in ${where.name}` : ""}`;
-  /** The two buttons that open the panels, in the menu and on phones beside it. */
+  /** The two buttons that open the panels. */
   const dials = (
     <>
       <button
@@ -535,7 +602,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       />
 
       <header
-        className={`pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between p-4 transition-opacity duration-300 sm:px-8 sm:py-6 ${
+        className={`pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between p-4 transition-opacity duration-300 sm:px-8 sm:py-6 phone-header ${
           inFooter || meeting ? "opacity-0 [&_*]:!pointer-events-none" : ""
         }`}
       >
@@ -547,7 +614,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
           <span className="whitespace-nowrap pt-1">Saurav Chanda</span>
         </button>
 
-        <nav aria-label="Primary" className="plate plate-dark pointer-events-auto hidden h-11 items-center pl-2 sm:flex">
+        <nav aria-label="Primary" className="plate plate-dark pointer-events-auto hidden h-11 items-center pl-2 sm:flex flat:!hidden">
           <button type="button" onClick={() => jumpToAct(1)} className={navItem}>
             Work
           </button>
@@ -585,76 +652,39 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
           </div>
         </nav>
 
-        <div className="plate plate-dark pointer-events-auto ml-auto mr-2 flex h-11 sm:hidden">{dials}</div>
         <button
           type="button"
           onClick={() => setMobileMenuOpen((v) => !v)}
           aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
           aria-expanded={mobileMenuOpen}
-          className="plate plate-dark pointer-events-auto flex h-11 w-11 items-center justify-center sm:hidden"
+          aria-controls="phone-menu"
+          className="plate plate-dark pointer-events-auto hidden h-11 w-11 items-center justify-center phone:flex"
         >
           {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
       </header>
 
-      {mobileMenuOpen && (
-        <div className="plate plate-dark fixed inset-x-4 top-[68px] z-40 flex flex-col p-3 text-lg font-medium sm:hidden">
-          {ACTS.map((act, i) => (
-            <button key={act.id} type="button" onClick={() => jumpToAct(i)} className="px-3 py-2.5 text-left">
-              {act.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              openAbout();
-            }}
-            className="px-3 py-2.5 text-left"
-          >
-            About me
-          </button>
-          <Link href="/resume" className="px-3 py-2.5">
-            Resume
-          </Link>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setMcpOpen(true);
-            }}
-            className="px-3 py-2.5 text-left"
-          >
-            MCP server
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setViewMode("agent");
-            }}
-            className="px-3 py-2.5 text-left"
-          >
-            Plain text version
-          </button>
-          <button
-            type="button"
-            data-dial
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setDial("sound");
-            }}
-            className="flex items-center gap-3 px-3 py-2.5 text-left"
-          >
-            Sound
-            <SoundIcon on={soundOn} held={sound.waiting} />
-          </button>
-        </div>
-      )}
+      <PhoneMenu
+        open={mobileMenuOpen}
+        stops={ACTS}
+        active={activeAct}
+        dials={[
+          { id: "time", name: "Time of day", now: clock, icon: <span aria-hidden="true" className="pixel-art block h-[21px] w-[21px] bg-[image:var(--art-sun)]" /> },
+          { id: "weather", name: "Weather", now: picked || !report ? WEATHER_NAMES[weather] : report.temperature, icon: <WeatherIcon menu kind={weather} /> },
+          { id: "sound", name: "Sound", now: soundOn ? "Sound on" : "Sound off", icon: <SoundIcon on={soundOn} held={sound.waiting} /> },
+        ]}
+        onClose={closeMenu}
+        onJump={jumpToAct}
+        onContact={goToEnd}
+        onDial={setDial}
+        onAbout={openAbout}
+        onMcp={() => setMcpOpen(true)}
+        onAgentView={() => setViewMode("agent")}
+      />
 
       {/* Captions sit in the open sky, top left, and move with the scroll */}
-      <div className={`pointer-events-none fixed inset-x-0 top-[84px] z-20 px-5 transition-opacity duration-300 sm:top-[112px] sm:px-8 ${
-          meeting || looking ? "opacity-0 [&_*]:!pointer-events-none" : ""
+      <div className={`pointer-events-none fixed inset-x-0 top-[84px] z-20 px-5 transition-opacity duration-300 sm:top-[112px] sm:px-8 phone-caption ${
+          meeting || looking || (phone && (dial || mobileMenuOpen))  ? "opacity-0 [&_*]:!pointer-events-none" : ""
         }`}>
         <div className="relative">
           {ACTS.map((act, i) => {
@@ -671,9 +701,9 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
                   headline={act.headline}
                   as={i === 0 ? "h1" : "h2"}
                 />
-                <p className="caption-text mt-3 max-w-[23em] text-balance text-[15px] font-medium leading-snug sm:mt-5 sm:text-lg">{act.text}</p>
+                <p className="caption-text phone:hidden mt-3 max-w-[23em] text-balance text-[15px] font-medium leading-snug sm:mt-5 sm:text-lg">{act.text}</p>
 
-                <div className="mt-4 flex max-w-full flex-wrap gap-2.5 empty:hidden sm:mt-6">
+                <div className="mt-4 flex max-w-full flex-wrap gap-2.5 empty:hidden phone:hidden sm:mt-6">
                   {act.more && (
                     <button type="button" onClick={() => openMore(act.more!.opens)} className={`plate-orange ${captionButton}`}>
                       {act.more.label}
@@ -694,7 +724,16 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
 
       <CursorSays />
       {landed && !meeting && !panelOpen && !dial && !mobileMenuOpen && <SoundNote waiting={sound.waiting && soundOn} />}
-      <RouteBar ref={routeRef} stops={ACTS} active={activeAct} hidden={inFooter || meeting} sunUp={landed} onJump={jumpToAct} onSun={() => toggleDial("time")} />
+      <PhoneDock
+        stops={ACTS}
+        active={activeAct}
+        hidden={inFooter || meeting || (phone && (mobileMenuOpen || dial !== null || asking))}
+        onGo={(by) => (activeAct + by > LAST ? goToEnd() : jumpToAct(activeAct + by))}
+        onWeather={offering ? () => setAskTapped(true) : null}
+        onMore={() => ACTS[activeAct].more && openMore(ACTS[activeAct].more.opens)}
+      >
+        <RouteBar ref={routeRef} stops={ACTS} active={activeAct} hidden={inFooter || meeting} sunUp={landed} onJump={jumpToAct} onSun={() => toggleDial("time")} onScrub={scrub} />
+      </PhoneDock>
       <ScrollWheel ref={wheelRef} hidden={inFooter || meeting} idle={landed && !walked} onDrag={onWheelDrag} />
       {landed && !walked && !meeting && !panelOpen && !mobileMenuOpen && (
         <p ref={noteRef} className="scroll-note">
@@ -707,7 +746,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       <WeatherWindow open={dial === "weather" && !inFooter && !panelOpen} onClose={closeDial} />
       <SoundRadio open={dial === "sound" && !inFooter && !panelOpen} onClose={closeDial} />
 
-      <WeatherAsk open={askOpen && (!where || where.mine) && activeAct > 0 && !dial && !inFooter && !panelOpen && !mobileMenuOpen} onClose={closeAsk} />
+      <WeatherAsk open={asking} onClose={closeAsk} />
 
       <main className="pointer-events-none relative z-10">
         <div ref={trackRef}>

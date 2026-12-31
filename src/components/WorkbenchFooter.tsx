@@ -97,7 +97,7 @@ export function WorkbenchFooter({
             <button type="button" className={LINK} onClick={() => onJumpToAct(1)}>
               JboxAI workbench
             </button>
-            <button type="button" className={LINK} onClick={() => onJumpToAct(3)}>
+            <button type="button" className={LINK} onClick={() => onJumpToAct(5)}>
               Add a stop to the map
             </button>
             <Link href="/resume" className={LINK}>

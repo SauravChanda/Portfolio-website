@@ -1,6 +1,19 @@
 @import "tailwindcss";
 @import "./pixel-art.css";
 
+/* A phone held upright, and one on its side. The same two conditions are in lib/phone.ts */
+@custom-variant tall {
+  @media (max-width: 639px) and (min-height: 501px), (max-width: 500px) {
+    @slot;
+  }
+}
+@custom-variant flat (@media (max-height: 500px) and (min-width: 501px));
+@custom-variant phone {
+  @media (max-width: 639px), (max-height: 500px) {
+    @slot;
+  }
+}
+
 @font-face {
   font-family: "Anek Latin";
   src: url("/fonts/AnekLatin-Variable.woff2") format("woff2");
@@ -147,8 +160,22 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+  html[data-walking] {
+    background-color: var(--loader-ground);
+  }
   body {
     overflow-x: hidden;
+  }
+  /* The 3D world, or the flat picture in its place. As tall as the window gets once a phone's browser has folded its bars
+     away, so that nothing shows below it when it does */
+  .scene-box {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100lvh;
+    overflow: hidden;
   }
   /* The site's own cursors, from pixel-art.css. The browser draws them, so they keep up with the mouse */
   html {
@@ -231,11 +258,20 @@
       0 100%
     );
   }
-  @media (max-width: 639px) {
-    .time-panel {
+  .time-panel {
+    @variant phone {
       top: auto;
-      right: 12px;
-      bottom: 76px;
+      right: 50%;
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      translate: 50% var(--lift, 0);
+    }
+    @variant flat {
+      top: 10px;
+      right: var(--edge-right);
+      bottom: auto;
+      width: auto;
+      max-height: calc(100dvh - 20px);
+      translate: 0 var(--lift, 0);
     }
   }
 
@@ -252,6 +288,24 @@
       height: 100%;
       border-top-width: 0;
       border-left-width: 4px;
+    }
+  }
+  /* The panels keep clear of the camera on the right */
+  .drawer-in {
+    padding-right: env(safe-area-inset-right);
+  }
+  .drawer-in > .plate.absolute {
+    margin-right: env(safe-area-inset-right);
+  }
+  .about-live {
+    @variant flat {
+      width: 58%;
+      height: 100%;
+      min-height: 0;
+      padding-right: env(safe-area-inset-right);
+      border-top-width: 0;
+      border-left-width: 4px;
+      animation-name: side-in;
     }
   }
   /* What the pilot says: a bubble cut in the picture's own squares, with its tail pointing down at him */
@@ -315,10 +369,13 @@
       100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px)
     );
   }
-  @media (max-width: 639px) {
-    .sound-note {
+  .sound-note {
+    @variant phone {
       top: 66px;
-      right: 16px;
+      right: calc(var(--edge-right) - 2px);
+    }
+    @variant flat {
+      top: 60px;
     }
   }
   /* Round the closed hand while the view is dragged: up, right, down and left. An arrow lights up as it is pulled that way */
@@ -409,15 +466,23 @@
       height: auto;
     }
   }
-  @media (max-width: 639px) {
-    .ask-card {
-      width: auto;
-      left: 12px;
-      bottom: 76px;
+  /* On phones it takes the place of the dock, and the picture is left out: the world itself is right there */
+  .ask-card {
+    @variant phone {
+      top: auto;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      width: 350px;
+      max-width: calc(100% - 10px);
+    }
+    @variant flat {
+      right: auto;
+      left: var(--edge);
+      bottom: max(10px, env(safe-area-inset-bottom));
+      translate: none;
     }
   }
-  @media (max-width: 359px) {
-    .ask-view {
+  .ask-view {
+    @variant phone {
       display: none;
     }
   }
@@ -525,6 +590,172 @@
       --px: 1.5px;
     }
   }
+  /* On phones: one box for the words and the ways to get around, see PhoneDock */
+  .dock {
+    display: contents;
+    --dot: 0.25px;
+    @media (min-resolution: 1.9dppx) {
+      --dot: 0.5px;
+    }
+    @media (min-resolution: 2.5dppx) {
+      --dot: 0.38095px;
+    }
+    @media (min-resolution: 2.9dppx) {
+      --dot: 0.33333px;
+    }
+    @variant phone {
+      --px: min(2px, round(down, (100vw - 10px) / 210, var(--dot)));
+      position: fixed;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      left: 50%;
+      translate: -50%;
+      z-index: 28;
+      display: block;
+      width: calc(var(--px) * 210);
+      transition: opacity 0.2s;
+    }
+    @media (max-width: 340px) {
+      --px: 1.4px;
+    }
+    @variant flat {
+      --px: round(down, min(350px, 44vw) / 210, min(var(--dot), 0.38095px));
+      bottom: max(10px, env(safe-area-inset-bottom));
+      left: var(--edge);
+      translate: none;
+    }
+  }
+  .dock-box {
+    display: contents;
+    @variant phone {
+      display: block;
+      background: #1c120c;
+      clip-path: polygon(
+        0 calc(var(--px) * 3), var(--px) calc(var(--px) * 3), var(--px) var(--px), calc(var(--px) * 3) var(--px), calc(var(--px) * 3) 0,
+        calc(100% - var(--px) * 3) 0, calc(100% - var(--px) * 3) var(--px), calc(100% - var(--px)) var(--px), calc(100% - var(--px)) calc(var(--px) * 3), 100% calc(var(--px) * 3),
+        100% calc(100% - var(--px) * 3), calc(100% - var(--px)) calc(100% - var(--px) * 3), calc(100% - var(--px)) calc(100% - var(--px)), calc(100% - var(--px) * 3) calc(100% - var(--px)), calc(100% - var(--px) * 3) 100%,
+        calc(var(--px) * 3) 100%, calc(var(--px) * 3) calc(100% - var(--px)), var(--px) calc(100% - var(--px)), var(--px) calc(100% - var(--px) * 3), 0 calc(100% - var(--px) * 3)
+      );
+    }
+  }
+  .dock-note {
+    display: none;
+    @variant phone {
+      display: block;
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 8px);
+      padding: 10px 13px 11px;
+      white-space: nowrap;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.2;
+      color: var(--color-ink);
+      background: #fff6e2;
+      clip-path: polygon(
+        0 2px, 2px 2px, 2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
+        100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px)
+      );
+    }
+    /* There the headline is above the box, so it goes beside it */
+    @variant flat {
+      right: auto;
+      left: calc(100% + 8px);
+      bottom: 0;
+    }
+  }
+  .dock .route {
+    @variant phone {
+      --px: inherit;
+      position: relative !important;
+      bottom: auto !important;
+      left: auto;
+      translate: none !important;
+      width: 100%;
+      padding-bottom: 0;
+      clip-path: none;
+      touch-action: none;
+    }
+  }
+  .scroll-wheel,
+  .scroll-note {
+    @variant phone {
+      display: none;
+    }
+  }
+  /* Clear of the camera and the round corners */
+  :root {
+    --edge: max(14px, env(safe-area-inset-left));
+    --edge-right: max(14px, env(safe-area-inset-right));
+  }
+  .phone-header {
+    @variant phone {
+      padding: 14px var(--edge-right) 14px var(--edge) !important;
+    }
+    /* The words have the left side to themselves */
+    @variant flat {
+      justify-content: flex-end !important;
+      gap: 8px;
+      padding-top: 10px !important;
+      z-index: 27 !important;
+    }
+  }
+  .phone-caption {
+    @variant phone {
+      top: 74px !important;
+      padding-inline: max(20px, env(safe-area-inset-left)) !important;
+    }
+    @variant flat {
+      top: 12px !important;
+      right: auto !important;
+      padding: 0 !important;
+      left: calc(var(--edge) + 2px) !important;
+      width: 350px !important;
+    }
+  }
+  .menu-sheet {
+    --px: 2px;
+    max-height: calc(100dvh - 70px);
+    gap: 14px;
+    padding: 14px var(--edge-right) calc(14px + env(safe-area-inset-bottom)) var(--edge);
+    @media (min-resolution: 2.9dppx) {
+      --px: 2.33333px;
+    }
+    @variant flat {
+      grid-template-columns: 1.15fr 1fr;
+      gap: 18px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      animation: sheet-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+  .menu-stop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    padding-bottom: 9px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1;
+    background: #2c1d15;
+  }
+  .menu-stop:active {
+    background: #4a3628;
+  }
+  .menu-view {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    height: calc(var(--px) * 18);
+  }
+  /* The stop in the middle, but never past the ends of the picture */
+  .menu-view > .pixel-art {
+    position: absolute;
+    top: 0;
+    left: clamp(100% - var(--px) * 210, 50% - var(--px) * (15 + 30 * var(--stop)), 0px);
+    width: calc(var(--px) * 210);
+    height: 100%;
+  }
   .scroll-note .down {
     animation: down 1.3s step-end infinite;
   }
@@ -568,6 +799,11 @@
       --fine: 0.5;
     }
   }
+  .lockup {
+    @variant flat {
+      --w: min(350px, 44vw, 104svh);
+    }
+  }
   .lockup .quiet,
   .lockup .loud {
     display: block;
@@ -578,6 +814,24 @@
     text-shadow: var(--square) var(--square) 0 rgb(255 246 226 / 0.6);
     @media (min-width: 640px) and (min-aspect-ratio: 21/20) {
       --size: var(--size-wide);
+    }
+  }
+  .lockup > span {
+    @variant flat {
+      --size: var(--size-flat) !important;
+      display: inline !important;
+    }
+  }
+  /* A phone on its side is low, so the short lines go together in twos there */
+  .lockup > span:has(+ span:not(.goes-on))::after {
+    @variant flat {
+      content: "\A";
+      white-space: pre;
+    }
+  }
+  .fold {
+    @variant flat {
+      display: inline !important;
     }
   }
   :root:is([data-time="dusk"], [data-time="night"], [data-weather="storm"]) .lockup > span {
@@ -602,6 +856,9 @@
     @media (min-width: 640px) and (min-aspect-ratio: 21/20) {
       display: none;
     }
+  }
+  footer {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   .headline {
     font-family: var(--font-display);
@@ -630,6 +887,10 @@
     --face: #1c120c;
     --lit: #33221a;
     color: var(--color-stencil);
+  }
+  .plate-step {
+    --face: #3a281d;
+    --lit: #4c3627;
   }
   .plate-orange {
     --face: var(--color-tangerine);

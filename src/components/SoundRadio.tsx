@@ -172,15 +172,15 @@ export function SoundRadio({ open, onClose }: { open: boolean; onClose: () => vo
   return (
     <section
       aria-label="Sound"
-      className="time-panel fixed z-40 p-3 text-stencil"
+      className="time-panel fixed z-40 p-3 text-stencil flat:grid flat:grid-cols-[213px_213px] flat:content-start flat:gap-x-4"
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
     >
-      <div className="mb-2 flex h-8 items-center pl-1 pr-8">
+      <div className="mb-2 flex h-8 items-center pl-1 pr-8 flat:col-start-2">
         <span className="whitespace-nowrap pt-0.5 font-title text-xl font-bold leading-none">{nameOf(shown)}</span>
       </div>
-      <div className="relative" style={{ width: W * PX, height: H * PX }}>
+      <div className="relative flat:col-start-1 flat:row-span-4 flat:row-start-1" style={{ width: W * PX, height: H * PX }}>
         <canvas ref={canvasRef} width={W} height={H} className="pixel-art h-full w-full" />
         {PARTS.map((part, i) => (
           <div
@@ -209,7 +209,7 @@ export function SoundRadio({ open, onClose }: { open: boolean; onClose: () => vo
           />
         ))}
       </div>
-      <div role="group" aria-label="What to hear" className="mt-2 flex gap-1.5">
+      <div role="group" aria-label="What to hear" className="mt-2 flex gap-1.5 flat:col-start-2">
         {PARTS.map((part) => (
           <button
             key={part}
@@ -225,7 +225,7 @@ export function SoundRadio({ open, onClose }: { open: boolean; onClose: () => vo
           </button>
         ))}
       </div>
-      <div className="mt-2.5 flex justify-between border-t border-[#4a3628] px-1 pt-2.5 text-[13px] font-medium leading-snug">
+      <div className="mt-2.5 flex justify-between flat:col-start-2 border-t border-[#4a3628] px-1 pt-2.5 text-[13px] font-medium leading-snug">
         <button type="button" onClick={() => turnSound(!on)} className="py-1.5 text-gold hover:underline">
           {on ? "Turn it all off" : "Turn it on"}
         </button>

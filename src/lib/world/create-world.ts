@@ -9,6 +9,7 @@ import { buildHarbour } from "@/lib/mech/harbour";
 import { buildStations } from "@/lib/mech/stations";
 import { makePrints } from "@/lib/mech/prints";
 import { layDrifts } from "@/lib/world/drifts";
+import type { Phone, Rect } from "@/lib/phone";
 import { holdAtStops, makeLight, sampleLight, STOP, STOPS, stopX, stopZ, TRACKING } from "@/lib/world/journey";
 import { applyCelLight } from "@/lib/world/cel";
 import { BlockSet, Build } from "@/lib/world/blocks";
@@ -25,7 +26,7 @@ export interface World {
   canvas: HTMLCanvasElement;
   /** Advance and draw one frame. `progress` is 0..1 over the whole scroll, `day` the time from clock.ts, `weather` from weather.ts. */
   frame: (dt: number, progress: number, day: number, weather: Skies, draw?: boolean) => void;
-  resize: (w: number, h: number) => void;
+  resize: (view: View) => void;
   pointer: (nx: number, ny: number) => void;
   /** How far along the walk the spider itself has got, in stops. In a hurry that is well behind the page. */
   along: () => number;
@@ -41,6 +42,8 @@ export interface World {
    * scroll. To be awaited before the first frame, behind the loading screen.
    */
   prepare: () => Promise<void>;
+  /** The same for the lamps at the last stop, once the first pictures are there. */
+  prepareLamps: () => void;
   /** Sets off what the scene is about, at the place that was clicked. */
   click: (nx: number, ny: number) => void;
   /** Takes hold of something in the scene at that place, if there is anything. From then on `carry` moves it, until `drop`. */
@@ -95,12 +98,32 @@ const PEEK_SIDE = { left: STOPS.map((_, i) => (i === STOP.agents ? 1.12 : PEEK.s
 /** The sky is joined up straight behind the usual view, so the picture never quite reaches there. */
 const SEAM = 2.85;
 
+/**
+ * The picture and what the shots are composed for. The camera looks straight at the middle of the frame, so the picture is
+ * made that much larger than the window that the middle of the frame is its own. Only what is in the window gets drawn.
+ */
+export interface View {
+  w: number;
+  h: number;
+  /** The size of the frame, in the middle of it. */
+  frame: { w: number; h: number };
+  /** The window, in it. */
+  seen: Rect;
+  phone: Phone;
+}
+
 /** Throws if WebGL is unavailable. */
-export function createWorld(w: number, h: number, reducedMotion: boolean): World {
+export function createWorld(view: View, reducedMotion: boolean): World {
   applyCelLight();
-  const small = Math.min(w, h) < 600;
+  const { w, h } = view;
+  const small = Math.min(view.seen.w, view.seen.h) < 600;
   /** Upright windows, phones and side panels included, use the upright framing. */
-  let mobile = w / h < 1.05;
+  let shape = view.frame.w / view.frame.h;
+  /** A phone on its side has shots of its own. */
+  let flat = view.phone === "flat";
+  let mobile = !flat && shape < 1.05;
+  /** How many times as tall as the frame the whole picture is. */
+  let taller = h / view.frame.h;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -184,7 +207,7 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
   };
   [walker.root, harbour.root, ...stations.roots].forEach(mark);
   const output = createPixelRenderer(renderer, scene, camera);
-  output.setSize(w, h);
+  output.setSize(w, h, view.seen);
 
   // ── State ─────────────────────────────────────────────────────────────────
   const light = makeLight();
@@ -235,7 +258,7 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
   const turnOf = (a: number) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
   /** How far away he fits the room he is given. */
   const closeness = () => {
-    const tall = Math.max(CLOSE.high / shown.h, CLOSE.wide / (shown.w * camera.aspect));
+    const tall = Math.max(CLOSE.high / shown.h, CLOSE.wide / (shown.w * shape));
     return Math.min(7, Math.max(2.2, tall / (2 * Math.tan((CLOSE.fov * Math.PI) / 360))));
   };
   const eyeAt = (azimuth: number, height: number, far: number, out: THREE.Vector3) =>
@@ -271,19 +294,32 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
     scene.traverse((o) => before.push({ o, visible: o.visible, culled: o.frustumCulled }));
     camera.position.set(0, 3, 9);
     camera.lookAt(0, 1, 0);
-    // The lamps at the cabin are only there when it is. Every material has a version for each number of lights
-    for (const lamps of [false, true]) {
-      before.forEach(({ o }) => {
-        o.visible = !hits.has(o as THREE.Mesh) && (lamps || !(o instanceof THREE.PointLight));
-        o.frustumCulled = false;
-      });
-      await output.warm();
-      if (gone) return;
-    }
+    before.forEach(({ o }) => {
+      o.visible = !hits.has(o as THREE.Mesh) && !(o instanceof THREE.PointLight);
+      o.frustumCulled = false;
+    });
+    await output.warm();
+    if (gone) return;
     before.forEach(({ o, visible, culled }) => {
       o.visible = visible;
       o.frustumCulled = culled;
     });
+  };
+  /**
+   * The lamps at the cabin are only there when it is, and every material has a version for each number of lights. That is
+   * as much work again as everything else together, so it is left for when the walk has begun.
+   */
+  const prepareLamps = () => {
+    const lamps: { o: THREE.Object3D; visible: boolean }[] = [];
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.PointLight)) return;
+      for (let up: THREE.Object3D | null = o; up; up = up.parent) {
+        lamps.push({ o: up, visible: up.visible });
+        up.visible = true;
+      }
+    });
+    output.compile();
+    lamps.reverse().forEach(({ o, visible }) => (o.visible = visible));
   };
   let gone = false;
   /** Which stops the visitor has tried. */
@@ -314,8 +350,9 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
   const place = (f: number, raw: number) => {
     const i = Math.min(LAST - 1, Math.floor(f));
     const t = f - i;
-    const A = mobile ? STOPS[i].mobile : STOPS[i];
-    const B = mobile ? STOPS[i + 1].mobile : STOPS[i + 1];
+    const shotOf = (s: (typeof STOPS)[number]) => (flat ? s.flat : mobile ? s.mobile : s);
+    const A = shotOf(STOPS[i]);
+    const B = shotOf(STOPS[i + 1]);
     const x0 = stopX(i);
     const x1 = stopX(i + 1);
     const z0 = stopZ(i);
@@ -359,7 +396,7 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
     }
     arm.subVectors(wantPos, wantLook).applyAxisAngle(UP, -turn);
     // Narrow windows step back so nothing falls off the side
-    stepBack = mobile ? 1 + Math.max(0, 0.82 - camera.aspect) * 1.15 : 1 + Math.max(0, 1.6 - camera.aspect) * 0.55;
+    stepBack = flat ? 1 + Math.max(0, 1.3 - shape) * 0.75 : mobile ? 1 + Math.max(0, 0.82 - shape) * 1.15 : 1 + Math.max(0, 1.6 - shape) * 0.55;
     arm.multiplyScalar(stepBack);
     wantPos.addVectors(wantLook, arm);
     wantPos.y += lift;
@@ -369,7 +406,7 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
       const far = Math.hypot(dx, dz);
       const near = ((track.x - wantPos.x) * dx + (track.z - wantPos.z) * dz) / far - 0.9;
       const tilt = Math.atan2(wantLook.y - wantPos.y, far);
-      const over = tilt - Math.atan2(-0.1 - wantPos.y, Math.max(1, near)) - 0.7 * ((wantFov * Math.PI) / 360);
+      const over = tilt - Math.atan2(-0.1 - wantPos.y, Math.max(1, near)) - (flat ? 0.86 : 0.7) * ((wantFov * Math.PI) / 360);
       if (over > 0) wantLook.y = wantPos.y + Math.tan(tilt - over) * far;
     }
     // Never dip under the hills
@@ -450,7 +487,7 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
       const p = handles.at(i, seat);
       if (!p) continue;
       p.project(camera);
-      const far = Math.hypot((p.x - nx) * camera.aspect, p.y - ny) / (mobile ? 0.7 : 1);
+      const far = Math.hypot((p.x - nx) * shape, p.y - ny) / (mobile ? 0.7 : 1);
       if (far < best) [best, id] = [far, i];
     }
     return id;
@@ -461,6 +498,7 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
   return {
     canvas: renderer.domElement,
     prepare,
+    prepareLamps,
     frame(dt, progress, clock, weather, draw = true) {
       elapsed += dt;
       const p = Math.max(0, Math.min(1, progress));
@@ -534,7 +572,7 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
         const el = Math.asin(arm.y / far);
         // It gives way less and less towards the end, instead of stopping dead
         const soft = (x: number, most: number) => most * Math.tanh(x / Math.max(0.05, most));
-        const half = Math.atan(Math.tan((lens * Math.PI) / 360) * camera.aspect);
+        const half = Math.atan(Math.tan((lens * Math.PI) / 360) * shape);
         const most = (peek.side > 0 ? PEEK_SIDE.right : PEEK_SIDE.left)[stop];
         const side = peek.side > 0 ? soft(peek.side, Math.min(most, SEAM - half - az)) : soft(peek.side, Math.min(most, SEAM - half + az));
         const up = peek.up > 0 ? soft(peek.up, Math.max(0.05, PEEK.high - el)) : soft(peek.up, Math.max(0.05, el - PEEK.low));
@@ -569,13 +607,15 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
         camera.position.copy(eye);
         // Look past him, so that he lands in the middle of his room and not of the window
         const tall = far1 * Math.tan((CLOSE.fov * Math.PI) / 360);
-        const beside = -shown.x * tall * camera.aspect;
+        const beside = -shown.x * tall * shape;
         aim.set(face.x + Math.cos(az1) * beside, face.y - 0.08 - shown.y * tall, face.z - Math.sin(az1) * beside);
         // Turn to him early in the move, so he stays in the picture
         aim.lerpVectors(camLook, aim, smoothstep(0, 0.75, k));
         camera.lookAt(aim);
         camera.fov = lerp(lens, CLOSE.fov, k);
       }
+      // The lens is meant for the frame, and the picture goes on round it
+      camera.fov = (Math.atan(Math.tan((camera.fov * Math.PI) / 360) * taller) * 360) / Math.PI;
       camera.updateProjectionMatrix();
 
       // Light follows the clock. When that jumps, on the dial or as a laptop wakes, the day runs after it
@@ -714,10 +754,13 @@ export function createWorld(w: number, h: number, reducedMotion: boolean): World
       elements.uGleam.value.set(-across, -away, 0).normalize();
       output.render({ wet, sun: light.sunDir, lit: lampsOn, haze: light.fog, mist: light.mist, mistColor, night: light.stars, time: onSteps(elapsed, 8), day, sky: skies, settled, flash: strike.flash, drift, reach: stepBack * (mobile ? 1.3 : 1), clock: reducedMotion ? 0 : elapsed });
     },
-    resize(nw, nh) {
-      mobile = nw / nh < 1.05;
+    resize(to) {
+      shape = to.frame.w / to.frame.h;
+      taller = to.h / to.frame.h;
+      flat = to.phone === "flat";
+      mobile = !flat && shape < 1.05;
       stations.setUpright(mobile);
-      output.setSize(nw, nh);
+      output.setSize(to.w, to.h, to.seen);
     },
     pointer(nx, ny) {
       ptr.set(nx, ny);

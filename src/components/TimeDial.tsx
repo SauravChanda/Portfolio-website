@@ -258,7 +258,7 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
   return (
     <section
       aria-label="Time of day"
-      className="time-panel fixed z-40 p-3 text-stencil"
+      className="time-panel fixed z-40 p-3 text-stencil flat:flex flat:gap-4"
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
@@ -287,7 +287,7 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
       >
         <canvas ref={canvasRef} width={SIZE} height={SIZE} className="pixel-art h-full w-full" />
       </div>
-      <div className="mt-2 flex h-8 items-center justify-between gap-2 pl-1">
+      <div className="mt-2 flex h-8 items-center justify-between gap-2 pl-1 flat:mt-0 flat:h-auto flat:w-[104px] flat:flex-col flat:items-start flat:justify-end">
         <span className="pt-0.5 font-title text-xl font-bold leading-none">{name}</span>
         {picked && (
           <button

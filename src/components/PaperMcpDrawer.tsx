@@ -271,8 +271,8 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
 
               {/* Dark code snippet card */}
               <div className="plate plate-dark p-1">
-                <div className="flex items-center justify-between border-b border-white/15 px-4 py-2.5">
-                  <div className="flex gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-y-1 border-b border-white/15 px-4 py-2.5 tall:px-2">
+                  <div className="flex gap-1.5 tall:gap-0">
                     {(Object.keys(snippets) as ClientTab[]).map((k) => (
                       <button
                         key={k}

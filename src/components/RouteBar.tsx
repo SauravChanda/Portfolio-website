@@ -32,11 +32,9 @@ interface RouteBarProps {
   onJump: (stop: number) => void;
   /** Clicking the sun opens the dial that sets the time of day. */
   onSun: () => void;
-  /** On phones a finger can slide along it, from 0 to 1. */
-  onScrub: (p: number) => void;
 }
 
-export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun, onScrub }: RouteBarProps) {
+export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: RouteBarProps) {
   const litRef = useRef<HTMLDivElement | null>(null);
   const sunRef = useRef<HTMLSpanElement | null>(null);
   const sunButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -56,8 +54,6 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun, onS
   useImperativeHandle(ref, () => ({ setProgress, sun: () => sunRef.current }));
   useEffect(() => setProgress(0), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Where the finger came down, and whether it has moved since. */
-  const slide = useRef<{ id: number; x: number; far: boolean } | null>(null);
   const layer = "pixel-art absolute inset-0";
   return (
     <nav
@@ -65,20 +61,6 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun, onS
       className={`route fixed bottom-3 z-30 -translate-x-1/2 transition-opacity duration-300 sm:bottom-4 ${
         hidden ? "pointer-events-none opacity-0" : ""
       }`}
-      onPointerDown={(e) => {
-        if (e.pointerType !== "mouse") slide.current = { id: e.pointerId, x: e.clientX, far: false };
-      }}
-      onPointerMove={(e) => {
-        const s = slide.current;
-        if (s?.id !== e.pointerId) return;
-        if (!s.far && Math.abs(e.clientX - s.x) < 8) return;
-        if (!s.far) e.currentTarget.setPointerCapture(e.pointerId);
-        s.far = true;
-        const r = e.currentTarget.getBoundingClientRect();
-        onScrub(Math.min(1, Math.max(0, ((e.clientX - r.left) / r.width - FIRST / WIDTH) / ((LAST - FIRST) / WIDTH))));
-      }}
-      onPointerUp={() => (slide.current = null)}
-      onPointerCancel={() => (slide.current = null)}
     >
       <div aria-hidden="true" className="relative h-[calc(var(--px)*18)] overflow-hidden">
         <div className={`${layer} bg-[image:var(--art-ahead)]`} />

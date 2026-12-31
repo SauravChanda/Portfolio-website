@@ -741,6 +741,8 @@ export interface PixelRenderer {
   setSize: (w: number, h: number, seen: Rect) => void;
   /** Builds and loads all that is visible in the scene now, without showing it. */
   warm: () => Promise<void>;
+  /** The colour along the top of what is in the window. Only right after a picture was drawn. */
+  topColour: () => string;
   /** Has the shaders made for the lights that are visible now, and does not wait for them. */
   compile: () => void;
   render: (air: Air) => void;
@@ -779,6 +781,10 @@ export function createPixelRenderer(
   const woodPalette = buildLookup(PALETTE_WOOD);
   const tones = createTones();
   const texel = { value: new THREE.Vector2() };
+  /** The top row of what is in the window, and where that begins and ends. */
+  let windowTop = 0;
+  let windowFrom = 0;
+  let windowTo = 1;
   const flat = { depthTest: false, depthWrite: false } as const;
   const material = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) =>
     new THREE.ShaderMaterial({
@@ -937,11 +943,25 @@ export function createPixelRenderer(
       [color, normals].forEach((t) => only(t, 2));
       [art, shade, painted].forEach((t) => only(t, 1));
       glows.forEach((pair, i) => pair.forEach((g) => only(g, 1 / 2 ** (i + 1))));
+      windowTop = Math.max(0, Math.min(ah, high) - 2);
+      [windowFrom, windowTo] = [Math.max(0, left), Math.min(aw, right)];
       renderer.setScissorTest(true);
       renderer.setScissor(Math.max(0, left), Math.max(0, low), Math.min(aw, right) - Math.max(0, left), Math.min(ah, high) - Math.max(0, low));
       texel.value.set(1 / aw, 1 / ah);
       camera.aspect = aw / ah;
       camera.updateProjectionMatrix();
+    },
+    topColour() {
+      const gl = renderer.getContext();
+      const [wide, row] = [renderer.domElement.width, new Uint8Array(4 * renderer.domElement.width)];
+      renderer.setRenderTarget(null);
+      gl.readPixels(0, windowTop, wide, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
+      const [r, g, b] = [0, 1, 2].map((c) => {
+        let sum = 0;
+        for (let x = windowFrom; x < windowTo; x++) sum += row[x * 4 + c];
+        return Math.round(sum / Math.max(1, windowTo - windowFrom));
+      });
+      return `rgb(${r}, ${g}, ${b})`;
     },
     compile() {
       renderer.setRenderTarget(color);

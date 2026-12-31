@@ -31,6 +31,7 @@ import { cue } from "@/lib/sound/cues";
 import { audible, muffle, soundHere, toggleSound, useSound, walkedTo } from "@/lib/sound/sound";
 import { createScrollSettle, SOLID } from "@/lib/scroll-settle";
 import { phoneLayout } from "@/lib/phone";
+import { createPhoneWalk, pageTop, type PhoneWalk } from "@/lib/phone-walk";
 import { keepWeatherFresh, startWeather, useWeather, weatherKind } from "@/lib/weather";
 import { clockText, dayNow, HOUR_PICKED, hourNow, showTime } from "@/lib/world/clock";
 
@@ -115,6 +116,8 @@ const ACTS: Act[] = [
   },
 ];
 const LAST = ACTS.length - 1;
+/** Where the walk was left on a phone, for whoever comes back from the resume. */
+let leftAt = 0;
 /** In one word each, for the menu on phones. */
 const WEATHER_NAMES = { clear: "Clear", cloudy: "Cloudy", fog: "Fog", rain: "Rain", snow: "Snow", storm: "Storm" } as const;
 /** Extra scrolling on the last stop, after the walk has ended and before the footer slides in. */
@@ -185,9 +188,10 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   useEffect(() => {
     if (viewMode !== "scroll") return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const onPhone = phoneLayout(window.innerWidth, window.innerHeight) !== null;
     let raf = 0;
     const walkRoom = () => Math.max(1, (trackRef.current?.offsetHeight ?? 0) - window.innerHeight);
-    if (!reduced) {
+    if (!reduced && !onPhone) {
       const lenis = new Lenis({
         duration: 1.1,
         easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
@@ -205,31 +209,43 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       raf = requestAnimationFrame(tick);
     }
 
+    const phoneWalk = onPhone
+      ? createPhoneWalk({
+          at: Math.round(atRef.current),
+          last: LAST,
+          calm: reduced,
+          along: () => alongRef.current?.() ?? atRef.current,
+          onGo: (i) => (i > LAST ? goToEnd() : jumpToActRef.current(i)),
+          onHold: () => (jumpRef.current = -1),
+        })
+      : null;
+    phoneWalkRef.current = phoneWalk;
+
     /** How far the page has been scrolled, in stops, and whether it is down at the footer. */
     let at = 0;
     let down = false;
     let wide = window.innerWidth;
     const update = () => {
       // The page has been turned, and will be put back in place first
-      if (!trackRef.current || window.innerWidth !== wide) return;
+      if (!trackRef.current || (!phoneWalk && window.innerWidth !== wide)) return;
       const room = walkRoom();
       const y = window.scrollY;
-      const p = Math.max(0, Math.min(1, y / room));
+      const p = phoneWalk ? phoneWalk.f / LAST : Math.max(0, Math.min(1, y / room));
       progressRef.current = p;
       const f = p * LAST;
       walkedTo(f);
       setActiveAct(Math.round(f));
       const linger = lingerRef.current?.offsetHeight ?? 0;
-      const footer = y > room + linger + window.innerHeight * 0.12;
+      const footer = y > (phoneWalk ? pageTop() : room + linger) + window.innerHeight * 0.12;
       setInFooter(footer);
 
-      at = f;
+      at = atRef.current = leftAt = f;
       down = footer;
       routeRef.current?.setProgress(p);
       wheelRef.current?.turn(y);
       if (f > 0.3) setWalked(true);
     };
-    update();
+    if (!phoneWalk && atRef.current === 0) update();
 
     // The words belong to the scene and not to the page: they wait until the spider has got there too, and stops it only
     // rushes past keep quiet
@@ -266,9 +282,38 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     };
     const TAKES = ["wheel", "touchmove", "keydown"] as const;
     TAKES.forEach((k) => window.addEventListener(k, takeOver, { passive: true }));
+    // On phones the page stands either at the scene or at its foot, and not in between
+    let resting = 0;
+    const rest = () => {
+      window.clearTimeout(resting);
+      resting = window.setTimeout(() => {
+        const top = pageTop();
+        const foot = top + window.innerHeight * 0.5;
+        if (window.scrollY !== top && window.scrollY < foot && !document.querySelector(":focus:is(input, textarea)")) window.scrollTo({ top, behavior: window.scrollY < top ? "instant" : "smooth" });
+      }, 140);
+    };
+    if (phoneWalk) {
+      history.scrollRestoration = "manual";
+      window.scrollTo({ top: pageTop(), behavior: "instant" });
+      window.addEventListener("scroll", rest, { passive: true });
+      // The keyboard may have pushed it
+      window.addEventListener("focusout", rest);
+      const tick = (time: number) => {
+        raf = requestAnimationFrame(tick);
+        if (phoneWalk.step(time)) update();
+      };
+      raf = requestAnimationFrame(tick);
+    } else if (atRef.current > 0) {
+      // From the layout for phones, as when a tablet or a window is made wider
+      window.scrollTo({ top: (atRef.current / LAST) * walkRoom(), behavior: "instant" });
+    }
+    update();
+
     // Turned on its side the page has another length. The visitor stays where he was on the walk
     const onResize = () => {
-      if (window.innerWidth !== wide && !down) {
+      if (phoneWalk) {
+        rest();
+      } else if (window.innerWidth !== wide && !down) {
         const y = (at / LAST) * walkRoom();
         if (lenisRef.current) {
           lenisRef.current.resize();
@@ -281,6 +326,12 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     window.addEventListener("scroll", update, { passive: true });
     window.addEventListener("resize", onResize);
     return () => {
+      phoneWalk?.destroy();
+      phoneWalkRef.current = null;
+      window.clearTimeout(resting);
+      window.removeEventListener("scroll", rest);
+      window.removeEventListener("focusout", rest);
+      if (phoneWalk) history.scrollRestoration = "auto";
       cancelAnimationFrame(words);
       TAKES.forEach((k) => window.removeEventListener(k, takeOver));
       window.removeEventListener("scroll", update);
@@ -291,7 +342,8 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       lenisRef.current?.destroy();
       lenisRef.current = null;
     };
-  }, [viewMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, phone]);
 
   // The time of day follows the visitor's clock, also while the page stays open
   useEffect(() => {
@@ -438,9 +490,22 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   // Further down the page the bar is hidden behind the footer, so there is nothing to aim at
   const sunTarget = () => (inFooter ? null : (routeRef.current?.sun() ?? null));
 
+  /** On phones, instead of the scroll. */
+  const phoneWalkRef = useRef<PhoneWalk | null>(null);
+  /** How far the walk had got, in stops, when the layout changed or the page was left. */
+  const atRef = useRef(leftAt);
+
   const jumpToActRef = useRef<(i: number) => void>(() => undefined);
   const jumpToAct = useCallback((i: number) => {
     setMobileMenuOpen(false);
+    const phoneWalk = phoneWalkRef.current;
+    if (phoneWalk) {
+      jumpRef.current = i;
+      phoneWalk.go(i);
+      // Up from the foot of the page
+      if (window.scrollY > pageTop() + 1) window.scrollTo({ top: pageTop(), behavior: "smooth" });
+      return;
+    }
     const track = trackRef.current;
     if (!track) return;
     const y = (i / LAST) * Math.max(1, track.offsetHeight - window.innerHeight);
@@ -458,21 +523,21 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   const goToEnd = useCallback(() => {
     setMobileMenuOpen(false);
     settleRef.current?.skip();
+    jumpRef.current = -1;
     const y = window.scrollY + (document.querySelector("footer")?.getBoundingClientRect().top ?? 0);
     if (lenisRef.current) lenisRef.current.scrollTo(y, { duration: 1.6 });
-    else window.scrollTo({ top: y });
+    else window.scrollTo({ top: y, behavior: "smooth" });
   }, []);
+  const [isFull, setIsFull] = useState(false);
+  useEffect(() => {
+    const look = () => setIsFull(document.fullscreenElement !== null);
+    document.addEventListener("fullscreenchange", look);
+    return () => document.removeEventListener("fullscreenchange", look);
+  }, []);
+  const fullScreen = phone && document.fullscreenEnabled
+    ? { on: isFull, toggle: () => void (isFull ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: "hide" })).catch(() => undefined) }
+    : null;
   const closeMenu = useCallback(() => setMobileMenuOpen(false), []);
-  /** A finger that slides along the route takes the walk with it. */
-  const scrub = useCallback((p: number) => {
-    const track = trackRef.current;
-    if (!track) return;
-    jumpRef.current = -1;
-    const y = p * Math.max(1, track.offsetHeight - window.innerHeight);
-    if (lenisRef.current) lenisRef.current.scrollTo(y, { immediate: true });
-    else window.scrollTo({ top: y });
-  }, []);
-
   const noteRef = useRef<HTMLParagraphElement | null>(null);
   // At the very start there is nothing the other way. Rather than do nothing, the wheel springs back and the note hops
   useEffect(() => {
@@ -680,6 +745,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         onAbout={openAbout}
         onMcp={() => setMcpOpen(true)}
         onAgentView={() => setViewMode("agent")}
+        fullScreen={fullScreen}
       />
 
       {/* Captions sit in the open sky, top left, and move with the scroll */}
@@ -728,11 +794,16 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         stops={ACTS}
         active={activeAct}
         hidden={inFooter || meeting || (phone && (mobileMenuOpen || dial !== null || asking))}
-        onGo={(by) => (activeAct + by > LAST ? goToEnd() : jumpToAct(activeAct + by))}
+        onGo={(by) => {
+          // Pressed again on the way, it counts from where it is going
+          const next = (phoneWalkRef.current?.goal ?? activeAct) + by;
+          if (next > LAST) goToEnd();
+          else jumpToAct(Math.max(0, next));
+        }}
         onWeather={offering ? () => setAskTapped(true) : null}
         onMore={() => ACTS[activeAct].more && openMore(ACTS[activeAct].more.opens)}
       >
-        <RouteBar ref={routeRef} stops={ACTS} active={activeAct} hidden={inFooter || meeting} sunUp={landed} onJump={jumpToAct} onSun={() => toggleDial("time")} onScrub={scrub} />
+        <RouteBar ref={routeRef} stops={ACTS} active={activeAct} hidden={inFooter || meeting} sunUp={landed} onJump={jumpToAct} onSun={() => toggleDial("time")} />
       </PhoneDock>
       <ScrollWheel ref={wheelRef} hidden={inFooter || meeting} idle={landed && !walked} onDrag={onWheelDrag} />
       {landed && !walked && !meeting && !panelOpen && !mobileMenuOpen && (
@@ -748,13 +819,13 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
 
       <WeatherAsk open={asking} onClose={closeAsk} />
 
-      <main className="pointer-events-none relative z-10">
-        <div ref={trackRef}>
+      <main className="phone-page pointer-events-none relative z-10">
+        <div ref={trackRef} className="phone:hidden">
           {ACTS.map((act) => (
             <section key={act.id} id={act.id} aria-label={act.label} style={{ height: `${act.heightVh}vh` }} />
           ))}
         </div>
-        <div ref={lingerRef} aria-hidden="true" style={{ height: `${LINGER_VH}vh` }} />
+        <div ref={lingerRef} aria-hidden="true" className="phone:hidden" style={{ height: `${LINGER_VH}vh` }} />
       </main>
 
       <WorkbenchFooter

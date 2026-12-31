@@ -17,6 +17,8 @@ export const metadata: Metadata = {
     siteName: "sauravchanda.dev",
     type: "website",
   },
+  /** Opened from the home screen it has the whole screen, with the clock and the battery on top of the sky. */
+  appleWebApp: { capable: true, title: "Saurav Chanda", statusBarStyle: "black-translucent" },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
 
@@ -25,6 +27,9 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 
 /** On a poor connection a piece of the page may fail to arrive, and it would load for ever. Then it tries once more. */
 const AGAIN_SCRIPT = `addEventListener("error",function(e){try{var s=e.target;if(s&&s.tagName==="SCRIPT"&&s.src&&!sessionStorage.getItem("again")){sessionStorage.setItem("again","1");location.reload()}}catch(x){}},true)`;
+
+/** See `--run` in globals.css: on an iPhone the window begins a little way down the page, from the first picture on. */
+const DOWN_SCRIPT = `try{var r=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--run"));if(r&&location.pathname==="/"){history.scrollRestoration="manual";scrollTo(0,r)}}catch(e){}`;
 
 export default function RootLayout({
   children,
@@ -45,6 +50,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen antialiased">
         {children}
+        <script dangerouslySetInnerHTML={{ __html: DOWN_SCRIPT }} />
       </body>
     </html>
   );

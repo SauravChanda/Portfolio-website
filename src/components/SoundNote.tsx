@@ -12,6 +12,8 @@ const STAYS = 14;
 export function SoundNote({ waiting }: { waiting: boolean }) {
   const [over, setOver] = useState(false);
   useEffect(() => {
+    // Taken away and asked for again, it is said again
+    setOver(false);
     if (!waiting) return;
     const id = window.setTimeout(() => setOver(true), STAYS * 1000);
     return () => window.clearTimeout(id);

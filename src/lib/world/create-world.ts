@@ -45,7 +45,10 @@ export interface World {
   /** The same for the lamps at the last stop, once the first pictures are there. */
   prepareLamps: () => void;
   /** Sets off what the scene is about, at the place that was clicked. */
-  click: (nx: number, ny: number) => void;
+  /** `byTap`: nothing can be carried here, so a tap does that as well. */
+  click: (nx: number, ny: number, byTap?: boolean) => void;
+  /** The colour along the top of the window, as the last picture has it. */
+  topColour: () => string;
   /** Takes hold of something in the scene at that place, if there is anything. From then on `carry` moves it, until `drop`. */
   grab: (nx: number, ny: number, finger: boolean) => boolean;
   carry: (nx: number, ny: number) => void;
@@ -770,13 +773,16 @@ export function createWorld(view: View, reducedMotion: boolean): World {
     look(by) {
       hand = by && now >= 0 && !room ? by : null;
     },
-    click(nx, ny) {
+    click(nx, ny, byTap = false) {
       const at = found(nx, ny);
       if (!at) return;
       tried[now] = true;
       visitorActed();
+      // Where nothing can be dragged, a tap puts the loose ends in their places first
+      if (byTap && stations.plays[now].handles?.mend()) return;
       stations.plays[now].act(now === STOP.start || now === STOP.robots || now === STOP.clinic ? at : undefined);
     },
+    topColour: () => output.topColour(),
     grab(nx, ny, finger) {
       const id = handleOn(nx, ny, finger);
       const handles = id >= 0 ? stations.plays[now].handles : undefined;

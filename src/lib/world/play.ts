@@ -51,6 +51,8 @@ export interface Handles {
   at: (id: number, out: THREE.Vector3) => THREE.Vector3 | null;
   /** Which one the mouse is on, or -1. Called every frame. */
   over: (id: number) => void;
+  /** Puts all loose ends where they belong. False if there are none. */
+  mend: () => boolean;
   /** Taken hold of. False if a touch was all it needed. */
   take: (id: number) => boolean;
   carry: (ray: THREE.Ray) => void;

@@ -95,35 +95,104 @@ const pump = () => {
   outdoors.play({ day, skies, water: Math.max(near(f, STOP.agents + 0.35, 1.1), near(f, STOP.clinic, 1.7) * 0.5), trees: near(f, STOP.mcp, 1.2) + near(f, STOP.start, 0.8) * 0.4, cabin: near(f, STOP.mcp, 0.7) }, now, now + AHEAD);
 };
 
+/**
+ * Phones take the sound away whenever the page is left, for a call or for another app, and do not always give it back: it
+ * may refuse to go on, or say that it is running while its clock stands still. Then only a new one helps, and that has to
+ * be made in a tap. So it is watched, and never taken at its word.
+ */
+const life = {
+  /** This one has been heard, so if it is silent now, something took it away. */
+  lived: false,
+  /** Asked in a tap to go on, or found with its clock standing still, and nothing came of it. */
+  dead: false,
+  /** What its clock said last, and when that was new. */
+  clock: -1,
+  seen: 0,
+  /** When it was first asked to go on, since it was last heard. */
+  asked: 0,
+};
+/** How long a clock may stand still, and how long a sleeping one gets to wake up, in ms. */
+const STILL = 1200;
+const WAKES = 600;
+let checking = 0;
+
+const beats = (ctx: AudioContext) => {
+  if (ctx.currentTime !== life.clock) {
+    life.clock = ctx.currentTime;
+    life.seen = performance.now();
+  }
+  return performance.now() - life.seen < STILL;
+};
+
+const stopPump = () => {
+  window.clearInterval(timer);
+  timer = 0;
+};
+
+const wanted = () => state.on && here && !document.hidden;
+
+/** Asks for the sound, and looks a little later whether it came. */
+const wake = (byHand: boolean) => {
+  if (!player) return;
+  const { ctx } = player;
+  life.asked ||= performance.now();
+  const again = () => player?.ctx === ctx && ctx.state === "running" && settle();
+  stopPump();
+  if (life.dead) void ctx.suspend().then(() => ctx.resume()).then(() => ((life.dead = false), (life.seen = performance.now()), again())).catch(() => undefined);
+  else void ctx.resume().then(again).catch(() => undefined);
+  window.clearTimeout(checking);
+  checking = window.setTimeout(() => {
+    if (player?.ctx !== ctx || !wanted() || state.playing) return;
+    if (byHand) life.dead = true;
+    set({ waiting: true });
+  }, WAKES);
+  if (state.playing) set({ playing: false });
+};
+
 /** Brings it up or lets it die down, whichever it should be now. */
-const settle = () => {
-  const should = state.on && here && !document.hidden;
+const settle = (byHand = false) => {
+  const should = wanted();
   if (!player) {
     if (state.playing) set({ playing: false });
     return;
   }
-  const { ctx, desk } = player;
   window.clearTimeout(resting);
-  if (should && ctx.state !== "running") {
-    // Without a click before it, this has to wait for one
-    void ctx.resume().then(() => ctx.state === "running" && settle()).catch(() => undefined);
+  if (should && (player.ctx.state !== "running" || life.dead)) {
+    // It was taken away, and here is a tap: a new one is certain to play, and the old one is not
+    if (byHand && (life.dead || (life.lived && life.asked > 0 && performance.now() - life.asked > 350))) replace();
+    wake(byHand);
     return;
   }
+  const { ctx, desk } = player;
   const now = ctx.currentTime;
   desk.all.gain.cancelScheduledValues(now);
-  desk.all.gain.setValueAtTime(desk.all.gain.value, now);
-  desk.all.gain.setTargetAtTime(should ? ALL : 0, now, should ? FADE.in : FADE.out);
-  if (should) {
-    if (!timer) {
-      pump();
-      timer = window.setInterval(pump, 120);
-    }
-  } else
-    resting = window.setTimeout(() => {
-      window.clearInterval(timer);
-      timer = 0;
-      void ctx.suspend();
-    }, 900);
+  if (document.hidden) {
+    // Nothing that is planned for later is sure to happen once the page is out of sight
+    desk.all.gain.setValueAtTime(0, now);
+    stopPump();
+    void ctx.suspend().catch(() => undefined);
+  } else {
+    desk.all.gain.setValueAtTime(desk.all.gain.value, now);
+    desk.all.gain.setTargetAtTime(should ? ALL : 0, now, should ? FADE.in : FADE.out);
+    if (should) {
+      if (!timer) {
+        life.lived = true;
+        life.asked = 0;
+        life.clock = -1;
+        beats(ctx);
+        pump();
+        timer = window.setInterval(() => {
+          if (beats(ctx)) return pump();
+          life.dead = true;
+          wake(false);
+        }, 120);
+      }
+    } else
+      resting = window.setTimeout(() => {
+        stopPump();
+        void ctx.suspend().catch(() => undefined);
+      }, 900);
+  }
   if (state.playing !== should || state.waiting) set({ playing: should, waiting: false });
 };
 
@@ -150,7 +219,8 @@ const hear = (what: Cue, how: How) => {
 const start = () => {
   if (player || !state.on) return;
   try {
-    const ctx = new AudioContext({ latencyHint: "interactive" });
+    // A phone is busy enough with the picture, and gets a little more time for the sound
+    const ctx = new AudioContext({ latencyHint: window.matchMedia("(pointer: coarse)").matches ? "balanced" : "interactive" });
     const desk = buildDesk(ctx);
     const music = buildMusic(desk);
     player = { ctx, desk, music, outdoors: buildOutdoors(desk, music.noteAt), scenes: buildScenes(desk, music.noteAt), effect: buildEffects(desk, music.noteAt) };
@@ -158,11 +228,37 @@ const start = () => {
     muffle(door);
     music.set(dayNow(), skiesNow(), 0, true);
     listen(hear);
-    // Taken away by a phone call, for one
-    ctx.addEventListener("statechange", () => ctx.state === "running" || !state.playing || document.hidden || set({ playing: false }));
+    // Taken away by a phone call, for one, and perhaps given back after it
+    ctx.addEventListener("statechange", () => {
+      if (player?.ctx !== ctx || document.hidden) return;
+      if (ctx.state === "running" ? !state.playing : state.playing) settle();
+    });
   } catch {
     // No sound here, and nothing else depends on it
     set({ on: false });
+  }
+};
+
+const replace = () => {
+  const old = player;
+  stopPump();
+  player = null;
+  Object.assign(life, { lived: false, dead: false, clock: -1, asked: 0 });
+  // There may only be a few at a time
+  void old?.ctx.close().catch(() => undefined);
+  start();
+};
+
+/**
+ * Left alone, the sound of a page keeps to the switch on the side of an iPhone, and goes along with music that is playing
+ * already. Somebody who turns it on by hand wants to hear it, whatever the switch says.
+ */
+const insist = () => {
+  try {
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = "playback";
+  } catch {
+    // Then it keeps to the switch
   }
 };
 
@@ -172,6 +268,12 @@ const firstTouch = (e?: Event) => {
   if (!state.on || !here || state.playing) return;
   if (e) startedBy = e.timeStamp;
   start();
+  // The beginning of a touch does not count as one yet, for the browser, and its end does
+  settle(e !== undefined && (navigator.userActivation?.isActive ?? true));
+};
+const look = () => {
+  // Whatever stood still while nobody was looking gets another chance
+  life.seen = performance.now();
   settle();
 };
 
@@ -197,11 +299,12 @@ export function turnSound(on: boolean) {
   set({ on, waiting: false });
   keep(KEPT.off, on ? null : "off");
   if (on) {
+    insist();
     // Turned on with every slider at the bottom would still be silence
     if (!audible(state)) setMix(none.mix);
     start();
   }
-  settle();
+  settle(on);
 }
 
 /** Whether there is anything to hear, as far as the visitor has a say in it. */
@@ -220,6 +323,7 @@ export function setMix(part: Partial<Mix>) {
   set({ mix });
   keep(KEPT.mix, JSON.stringify(mix));
   mixDown();
+  if (up) insist();
   if (!state.on && up) turnSound(true);
 }
 export const usualMix = none.mix;
@@ -257,14 +361,19 @@ export function soundHere() {
     wait = window.setTimeout(() => state.on && !state.playing && set({ waiting: true }), 500);
   }, 2500);
   GESTURES.forEach((g) => window.addEventListener(g, firstTouch, true));
-  document.addEventListener("visibilitychange", settle);
+  document.addEventListener("visibilitychange", look);
+  // Back from another page, or from another app that only covered this one
+  window.addEventListener("pageshow", look);
+  window.addEventListener("focus", look);
   if (player) settle();
   return () => {
     here = false;
     window.clearTimeout(idle);
     window.clearTimeout(wait);
     GESTURES.forEach((g) => window.removeEventListener(g, firstTouch, true));
-    document.removeEventListener("visibilitychange", settle);
+    document.removeEventListener("visibilitychange", look);
+    window.removeEventListener("pageshow", look);
+    window.removeEventListener("focus", look);
     settle();
   };
 }

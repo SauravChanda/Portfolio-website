@@ -3,11 +3,12 @@
 import { STOPS } from "@/lib/world/journey";
 import { cue } from "@/lib/sound/cues";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { dayNow } from "@/lib/world/clock";
+import { dayNow, tintBars } from "@/lib/world/clock";
 import { skiesNow } from "@/lib/weather";
 import { SAYS_CHANGED } from "@/components/CursorSays";
 import { FlatScene } from "@/components/WorkbenchPreloader";
 import { framing, phoneLayout } from "@/lib/phone";
+import { pageTop } from "@/lib/phone-walk";
 import { createWorld, type View, type Room, type World } from "@/lib/world/create-world";
 
 /** What the cursor says where there is nothing to click, until the visitor has tried it or has had this long to read it, in seconds. */
@@ -38,10 +39,11 @@ interface MechScrollSceneProps {
   onLook: (looking: boolean) => void;
 }
 
+/** `h` is the box that the picture fills, which on an iPhone begins `top` above the window and goes on below it. */
 /** Puts the middle of the frame in the middle of a picture that covers the window, on whole screen dots. */
-function viewOf(w: number, h: number, sure: number, dock: DOMRect | null): View {
+function viewOf(w: number, h: number, sure: number, dock: DOMRect | null, top = 0): View {
   const f = framing(w, sure, dock);
-  const [cx, cy] = [f.x + f.w / 2, f.y + f.h / 2];
+  const [cx, cy] = [f.x + f.w / 2, top + f.y + f.h / 2];
   const dot = (v: number) => Math.round(v * window.devicePixelRatio) / window.devicePixelRatio;
   const [half, tall] = [Math.max(cx, w - cx), Math.max(cy, h - cy)];
   return { w: half * 2, h: tall * 2, frame: f, seen: { x: dot(half - cx), y: dot(tall - cy), w, h }, phone: phoneLayout(w, sure) };
@@ -96,7 +98,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
       const [vw, vh] = [window.innerWidth, seenRef.current?.clientHeight || window.innerHeight];
       const free = roomRef.current(vw, vh);
       // From the window to the frame that the camera goes by
-      const [x, y] = [((free.x + 1) / 2) * vw + seen.x - w / 2, ((1 - free.y) / 2) * vh + seen.y - h / 2];
+      const [x, y] = [((free.x + 1) / 2) * vw + seen.x - w / 2, ((1 - free.y) / 2) * vh + pageTop() + seen.y - h / 2];
       world.focus({ x: (x / frame.w) * 2, y: (-y / frame.h) * 2, w: (free.w * vw) / frame.w, h: (free.h * vh) / frame.h });
     };
     aim();
@@ -148,7 +150,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
       let view: View;
       const measure = () => {
         const [cw, ch] = size();
-        return (view = viewOf(cw, ch, Math.min(ch, seenRef.current?.clientHeight || ch), dock?.getBoundingClientRect() ?? null));
+        return (view = viewOf(cw, ch, Math.min(ch, seenRef.current?.clientHeight || ch), dock?.getBoundingClientRect() ?? null, pageTop()));
       };
       layout.current = measure;
       try {
@@ -166,7 +168,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
       };
       hang();
       /** From a place in the picture, -1 to 1, to one in the window. */
-      const inWindow = (p: { x: number; y: number }) => [((p.x + 1) / 2) * view.w - view.seen.x, ((1 - p.y) / 2) * view.h - view.seen.y] as const;
+      const inWindow = (p: { x: number; y: number }) => [((p.x + 1) / 2) * view.w - view.seen.x, ((1 - p.y) / 2) * view.h - view.seen.y - pageTop()] as const;
 
       const at = (e: MouseEvent) => {
         const r = w.canvas.getBoundingClientRect();
@@ -204,6 +206,8 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
       const onDown = (e: PointerEvent) => {
         dragged = false;
         if (!e.isPrimary || e.button !== 0 || !w.steady()) return;
+        // On phones a finger that moves is walking, see phone-walk.ts. There is nothing to drag, and the camera looks after itself
+        if (view.phone) return;
         if (e.target !== w.canvas && !spotRef.current?.contains(e.target as Node)) return;
         if (e.target === w.canvas && w.grab(...at(e), e.pointerType !== "mouse")) {
           held = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
@@ -256,7 +260,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
             }
           }
         }
-        w.pointer(...at(e));
+        if (e.pointerType === "mouse") w.pointer(...at(e));
         over = e.pointerType === "mouse" && e.target === w.canvas;
         w.point(over ? at(e) : null);
       };
@@ -271,7 +275,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         e.preventDefault();
         e.stopPropagation();
       };
-      const onClick = (e: MouseEvent) => w.click(...at(e));
+      const onClick = (e: MouseEvent) => w.click(...at(e), view.phone !== null);
       const onResize = () => {
         w.resize(measure());
         hang();
@@ -331,6 +335,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
       let wide = 0;
       let met = 0;
       let looked = 0;
+      let tinted = 0;
       const loop = (now: number) => {
         raf = requestAnimationFrame(loop);
         // On a slow computer each picture stands for several short steps, so that the walk takes as long as anywhere else
@@ -339,9 +344,14 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         const dt = passed / steps;
         last = now;
         // Nothing to draw once the footer covers the whole window
-        const covered = window.scrollY > document.documentElement.scrollHeight - window.innerHeight - 2 &&
-          (document.querySelector("footer")?.getBoundingClientRect().top ?? 1) <= 0;
+        const deep = view.phone ? window.scrollY > view.seen.h / 2 : window.scrollY > document.documentElement.scrollHeight - window.innerHeight - 2;
+        const covered = deep && (document.querySelector("footer")?.getBoundingClientRect().top ?? 1) <= 0;
         for (let i = steps; i > 0; i--) w.frame(dt, scrollProgressRef.current, dayNow(), skiesNow(), !covered && i === 1);
+        // The bars of a phone's browser take the colour that the sky has up there
+        if (view.phone && !covered && now - tinted > 1500) {
+          tinted = now;
+          tintBars(w.topColour());
+        }
         const f = scrollProgressRef.current * (STOPS.length - 1);
         if (finger && !walked && f > 0.3) {
           walked = true;
@@ -460,7 +470,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         ref={containerRef}
         role="img"
         aria-label="A pixel-art walking machine with Saurav at the controls goes from tea hills, past a lake, to a cabin among pines"
-        className={`scene-box touch-pan-y touch-pinch-zoom ${drawn ? "" : "opacity-0"}`}
+        className={`scene-box touch-pan-y touch-pinch-zoom phone:[touch-action:pinch-zoom] ${drawn ? "" : "opacity-0"}`}
       />
       <span ref={lookRef} aria-hidden="true" className="look-arrows">
         <i className="pixel-art" />
@@ -474,7 +484,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         type="button"
         aria-label="About me"
         aria-haspopup="dialog"
-        className="pilot-spot invisible fixed touch-pan-y touch-pinch-zoom top-0 left-0 z-[5]"
+        className="pilot-spot invisible fixed touch-pan-y touch-pinch-zoom phone:[touch-action:pinch-zoom] top-0 left-0 z-[5]"
         onClick={() => {
           known.current = true;
           point(false);

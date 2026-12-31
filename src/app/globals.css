@@ -163,6 +163,25 @@
   html[data-walking] {
     background-color: var(--loader-ground);
   }
+  /* Safari on an iPhone goes on showing the page behind its own bars, but nothing that is fixed. So there the scene is part
+     of the page, and the page begins a little above the window and goes on below it */
+  :root {
+    --run: 0px;
+    --bleed: 0px;
+  }
+  @supports (-webkit-touch-callout: none) {
+    :root {
+      @variant phone {
+        --run: 100px;
+        --bleed: 140px;
+      }
+    }
+    html[data-walking] {
+      @variant phone {
+        background-color: var(--sky-now, var(--loader-sky));
+      }
+    }
+  }
   body {
     overflow-x: hidden;
   }
@@ -176,6 +195,40 @@
     height: 100vh;
     height: 100lvh;
     overflow: hidden;
+    @variant phone {
+      position: absolute;
+      height: calc(var(--run) + 100lvh + var(--bleed));
+    }
+  }
+  .loader-box {
+    position: fixed;
+    inset: 0;
+    @variant phone {
+      position: absolute;
+      inset: 0 0 auto;
+      height: calc(var(--run) + 100lvh + var(--bleed));
+    }
+  }
+  /* As tall as the scene, with the foot of the page below it */
+  .phone-page {
+    @variant phone {
+      height: calc(var(--run) + 100lvh + var(--bleed));
+    }
+  }
+  /* What is in the window of it */
+  .scene-window {
+    position: absolute;
+    inset: 0;
+    @variant phone {
+      top: var(--run);
+      bottom: var(--bleed);
+    }
+  }
+  /* A finger on any of these walks, so the page keeps still */
+  .dock {
+    @variant phone {
+      touch-action: pinch-zoom;
+    }
   }
   /* The site's own cursors, from pixel-art.css. The browser draws them, so they keep up with the mouse */
   html {
@@ -673,7 +726,6 @@
       width: 100%;
       padding-bottom: 0;
       clip-path: none;
-      touch-action: none;
     }
   }
   .scroll-wheel,
@@ -689,19 +741,19 @@
   }
   .phone-header {
     @variant phone {
-      padding: 14px var(--edge-right) 14px var(--edge) !important;
+      padding: calc(14px + env(safe-area-inset-top)) var(--edge-right) 14px var(--edge) !important;
     }
     /* The words have the left side to themselves */
     @variant flat {
       justify-content: flex-end !important;
       gap: 8px;
-      padding-top: 10px !important;
+      padding-top: calc(10px + env(safe-area-inset-top)) !important;
       z-index: 27 !important;
     }
   }
   .phone-caption {
     @variant phone {
-      top: 74px !important;
+      top: calc(74px + env(safe-area-inset-top)) !important;
       padding-inline: max(20px, env(safe-area-inset-left)) !important;
     }
     @variant flat {

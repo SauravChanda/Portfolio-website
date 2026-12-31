@@ -25,10 +25,12 @@ interface PhoneMenuProps {
   onAbout: () => void;
   onMcp: () => void;
   onAgentView: () => void;
+  /** Without the browser round it, where the browser can do that. */
+  fullScreen: { on: boolean; toggle: () => void } | null;
 }
 
 /** Everything there is, on one screen: the stops as pictures, the world's own dials, and the rest. */
-export function PhoneMenu({ open, stops, active, dials, onClose, onJump, onContact, onDial, onAbout, onMcp, onAgentView }: PhoneMenuProps) {
+export function PhoneMenu({ open, stops, active, dials, onClose, onJump, onContact, onDial, onAbout, onMcp, onAgentView, fullScreen }: PhoneMenuProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -96,9 +98,15 @@ export function PhoneMenu({ open, stops, active, dials, onClose, onJump, onConta
             <button type="button" onClick={does(onMcp)} className={link}>
               MCP server
             </button>
-            <button type="button" onClick={does(onAgentView)} className={link}>
-              Plain text version
-            </button>
+            {fullScreen ? (
+              <button type="button" onClick={does(fullScreen.toggle)} className={link}>
+                {fullScreen.on ? "Leave full screen" : "Full screen"}
+              </button>
+            ) : (
+              <button type="button" onClick={does(onAgentView)} className={link}>
+                Plain text version
+              </button>
+            )}
           </div>
         </div>
       </div>

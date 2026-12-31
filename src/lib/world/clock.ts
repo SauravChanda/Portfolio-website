@@ -123,5 +123,13 @@ export function showTime(day: number) {
   const time = timeOfDay(day);
   if (root.dataset.time !== time) root.dataset.time = time;
   const sky = getComputedStyle(root).getPropertyValue("--loader-sky").trim();
-  if (sky) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", sky);
+  if (sky && !tinted) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", sky);
+}
+
+/** Once the 3D world runs on a phone, the sky in it is what the browser's bars go by. */
+let tinted = false;
+export function tintBars(sky: string) {
+  tinted = true;
+  document.documentElement.style.setProperty("--sky-now", sky);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", sky);
 }

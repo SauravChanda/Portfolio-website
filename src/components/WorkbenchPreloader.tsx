@@ -92,35 +92,39 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
   const leaving = stage === "leaving";
 
   return (
-    <div className={`fixed inset-0 z-50 overflow-hidden ${leaving ? "pointer-events-none" : ""}`}>
+    <div className={`loader-box z-50 overflow-hidden ${leaving ? "pointer-events-none" : ""}`}>
       <div className={`absolute inset-0 bg-(--loader-sky) transition-opacity duration-500 ease-out ${leaving ? "opacity-0" : ""}`}>
         <FlatScene />
-        <div className="absolute inset-x-0 top-[56%]">
-          <div role="status" className="route absolute left-1/2 -translate-x-1/2" style={{ top: 11 * SCALE, paddingBottom: "calc(var(--px) * 2)" }}>
-            <div aria-hidden="true" className="relative h-[calc(var(--px)*18)] overflow-hidden">
-              <div className="pixel-art absolute inset-0 bg-[image:var(--art-ahead)]" />
-              {/* The window slides to the right and the picture in it to the left by as much, so it stays put and only
-                  more of it shows. Moving is something the browser can go on doing while the page is busy */}
-              <div ref={filled} className="loader-filled absolute inset-0 overflow-hidden">
-                <div ref={picture} className="loader-picture absolute inset-0">
-                  <div className="pixel-art absolute inset-0 bg-[image:var(--art-strip-sky)]" />
-                  <div className="pixel-art absolute inset-0 bg-[image:var(--art-strip-land)] [[data-ground=snow]_&]:bg-[image:var(--art-strip-snow)]" />
+        <div className="scene-window">
+          <div className="absolute inset-x-0 top-[56%]">
+            <div role="status" className="route absolute left-1/2 -translate-x-1/2" style={{ top: 11 * SCALE, paddingBottom: "calc(var(--px) * 2)" }}>
+              <div aria-hidden="true" className="relative h-[calc(var(--px)*18)] overflow-hidden">
+                <div className="pixel-art absolute inset-0 bg-[image:var(--art-ahead)]" />
+                {/* The window slides to the right and the picture in it to the left by as much, so it stays put and only
+                    more of it shows. Moving is something the browser can go on doing while the page is busy */}
+                <div ref={filled} className="loader-filled absolute inset-0 overflow-hidden">
+                  <div ref={picture} className="loader-picture absolute inset-0">
+                    <div className="pixel-art absolute inset-0 bg-[image:var(--art-strip-sky)]" />
+                    <div className="pixel-art absolute inset-0 bg-[image:var(--art-strip-land)] [[data-ground=snow]_&]:bg-[image:var(--art-strip-snow)]" />
+                  </div>
                 </div>
               </div>
+              {/* Only for people who have the page read to them */}
+              <span className="sr-only">Loading</span>
             </div>
-            {/* Only for people who have the page read to them */}
-            <span className="sr-only">Loading</span>
           </div>
         </div>
       </div>
 
-      <div className="absolute inset-x-0 top-[56%]">
-        <div
-          ref={across}
-          className="absolute left-[calc(50%+76px)]"
-          style={{ width: SUN * SCALE, height: SUN * SCALE, top: -92 * SCALE }}
-        >
-          <div ref={down} className="pixel-art h-full w-full bg-[image:var(--art-sunrise)] will-change-transform" />
+      <div className="scene-window">
+        <div className="absolute inset-x-0 top-[56%]">
+          <div
+            ref={across}
+            className="absolute left-[calc(50%+76px)]"
+            style={{ width: SUN * SCALE, height: SUN * SCALE, top: -92 * SCALE }}
+          >
+            <div ref={down} className="pixel-art h-full w-full bg-[image:var(--art-sunrise)] will-change-transform" />
+          </div>
         </div>
       </div>
     </div>
@@ -131,11 +135,13 @@ export function WorkbenchPreloader({ ready, sunTarget, onLanded }: WorkbenchPrel
 export function FlatScene() {
   return (
     // Everything hangs from the horizon, a little below the middle
-    <div aria-hidden="true" className="absolute inset-x-0 top-[56%]">
-      <div className="pixel-art absolute inset-x-0 bottom-0 bg-[image:var(--art-sky)]" style={{ height: 160 * SCALE, backgroundSize: `${8 * SCALE}px auto` }} />
-      <Strip art="hills" height={48} top={-44} />
-      <div className="absolute inset-x-0 h-[100vh] bg-(--loader-ground)" style={{ top: 38 * SCALE }} />
-      <Strip art="ground" height={44} top={-4} />
+    <div aria-hidden="true" className="scene-window">
+      <div className="absolute inset-x-0 top-[56%]">
+        <div className="pixel-art absolute inset-x-0 bottom-0 bg-[image:var(--art-sky)]" style={{ height: 160 * SCALE, backgroundSize: `${8 * SCALE}px auto` }} />
+        <Strip art="hills" height={48} top={-44} />
+        <div className="absolute inset-x-0 h-[100vh] bg-(--loader-ground)" style={{ top: 38 * SCALE }} />
+        <Strip art="ground" height={44} top={-4} />
+      </div>
     </div>
   );
 }

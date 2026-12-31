@@ -241,6 +241,14 @@ export function buildSpecc(scene: THREE.Scene, set: BlockSet, calm: boolean): St
     },
     handles: {
       count: 10,
+      mend() {
+        const loose = hoses.flatMap((h, k) => ([0, 1] as const).filter((end) => h.ports[end] < 0 && !h.flight).map((end) => [k, end] as const));
+        if (loose.length === 0 || taking) return false;
+        theirs = true;
+        starter.reset();
+        loose.forEach(([k, end]) => flyTo(k, end, bestFor(k, end)));
+        return true;
+      },
       at: (id, out) => root.localToWorld(handleAt(id, out)),
       over(id) {
         over = id;

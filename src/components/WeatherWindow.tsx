@@ -223,7 +223,7 @@ export function WeatherWindow({ open, onClose }: { open: boolean; onClose: () =>
           </button>
         ))}
       </div>
-      <div className="flat:col-start-2">
+      <div className="place-field flat:col-start-2">
         <PlaceField />
       </div>
       <button

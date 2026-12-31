@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, CheckCircle2, Code2, Copy, ExternalLink, Play, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PORTFOLIO } from "@/data/portfolio";
 import { MCP_CATALOG_SUMMARY } from "@/lib/mcp-catalog";
 import type { RoleFitResult } from "@/lib/role-fit";
@@ -20,6 +20,9 @@ const PRESETS = [
   { label: "Agent platform", roleTitle: "Senior Agent Platform Engineer", region: "Europe", skills: "Agents, Sandboxes, Docker, Node.js" },
   { label: "AI and robotics", roleTitle: "Senior AI Engineer, Robotics", region: "Anywhere", skills: "AI agents, React, Canvas, Autonomous vehicles" },
 ];
+
+/** An iPhone zooms in on a field with letters smaller than 16px. */
+const FIELD = "min-w-0 border-2 border-[#b9a27a] bg-[#fffbf0] px-2.5 py-2 text-sm text-ink focus:border-tangerine focus:outline-none pointer-coarse:text-[16px]";
 
 export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
   const [mode, setMode] = useState<DrawerMode>("connect");
@@ -40,6 +43,7 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
   const [origin, setOrigin] = useState<string>(PORTFOLIO.meta.siteUrl);
 
   const [loading, setLoading] = useState(false);
+  const answerRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<number | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [rawJson, setRawJson] = useState<unknown>(null);
@@ -471,38 +475,32 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      value={roleTitle}
-                      onChange={(e) => setRoleTitle(e.target.value)}
-                      className="min-w-0 border-2 border-[#b9a27a] bg-[#fffbf0] px-2.5 py-2 text-sm text-ink focus:border-tangerine focus:outline-none"
-                    />
-                    <input
-                      value={region}
-                      onChange={(e) => setRegion(e.target.value)}
-                      className="min-w-0 border-2 border-[#b9a27a] bg-[#fffbf0] px-2.5 py-2 text-sm text-ink focus:border-tangerine focus:outline-none"
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      value={skills}
-                      onChange={(e) => setSkills(e.target.value)}
-                      className="flex-1 min-w-0 border-2 border-[#b9a27a] bg-[#fffbf0] px-2.5 py-2 text-sm text-ink focus:border-tangerine focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => runSelection()}
-                      disabled={loading}
-                      className="plate plate-orange px-5 py-2.5 text-sm font-semibold leading-none"
-                    >
-                      Run
-                    </button>
-                  </div>
+                  <form
+                    className="space-y-2.5"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      runSelection();
+                      // The keyboard goes, and the answer comes into view
+                      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+                      window.setTimeout(() => answerRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 350);
+                    }}
+                  >
+                    <div className="grid grid-cols-2 gap-2">
+                      <input value={roleTitle} onChange={(e) => setRoleTitle(e.target.value)} aria-label="Role" enterKeyHint="go" autoComplete="off" className={FIELD} />
+                      <input value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Region" enterKeyHint="go" autoComplete="off" className={FIELD} />
+                    </div>
+                    <div className="flex gap-2">
+                      <input value={skills} onChange={(e) => setSkills(e.target.value)} aria-label="Skills" enterKeyHint="go" autoComplete="off" className={`flex-1 ${FIELD}`} />
+                      <button type="submit" disabled={loading} className="plate plate-orange px-5 py-2.5 text-sm font-semibold leading-none">
+                        Run
+                      </button>
+                    </div>
+                  </form>
                 </div>
               )}
 
               {/* Dark Terminal Response Output */}
-              <div className="plate plate-dark p-1">
+              <div ref={answerRef} className="scroll-mb-4 plate plate-dark p-1">
                 <div className="flex items-center justify-between border-b border-white/15 px-4 py-2.5 font-mono-code text-xs">
                   <div className="flex items-center gap-2">
                     <span>POST /api/mcp</span>

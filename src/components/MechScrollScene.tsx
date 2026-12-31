@@ -7,6 +7,7 @@ import { dayNow, tintBars } from "@/lib/world/clock";
 import { skiesNow } from "@/lib/weather";
 import { SAYS_CHANGED } from "@/components/CursorSays";
 import { FlatScene } from "@/components/WorkbenchPreloader";
+import { typingIn } from "@/lib/keyboard";
 import { framing, phoneLayout } from "@/lib/phone";
 import { pageTop } from "@/lib/phone-walk";
 import { createWorld, type View, type Room, type World } from "@/lib/world/create-world";
@@ -277,6 +278,8 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
       };
       const onClick = (e: MouseEvent) => w.click(...at(e), view.phone !== null);
       const onResize = () => {
+        // Some browsers make the page smaller for the keyboard. The scene does not have to follow that
+        if (typingIn() && container.clientWidth === view.seen.w) return;
         w.resize(measure());
         hang();
       };

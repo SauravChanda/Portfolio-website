@@ -30,6 +30,7 @@ import { PORTFOLIO, type CaseStudy } from "@/data/portfolio";
 import { cue } from "@/lib/sound/cues";
 import { audible, muffle, soundHere, toggleSound, useSound, walkedTo } from "@/lib/sound/sound";
 import { createScrollSettle, SOLID } from "@/lib/scroll-settle";
+import { typingIn, watchKeyboard } from "@/lib/keyboard";
 import { phoneLayout } from "@/lib/phone";
 import { createPhoneWalk, pageTop, type PhoneWalk } from "@/lib/phone-walk";
 import { keepWeatherFresh, startWeather, useWeather, weatherKind } from "@/lib/weather";
@@ -178,7 +179,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   /** Whether this is a phone, once that is known. The styles do most of the work, see globals.css. */
   const [phone, setPhone] = useState(false);
   useEffect(() => {
-    const look = () => setPhone(phoneLayout(window.innerWidth, window.innerHeight) !== null);
+    const look = () => !typingIn() && setPhone(phoneLayout(window.innerWidth, window.innerHeight) !== null);
     look();
     window.addEventListener("resize", look);
     return () => window.removeEventListener("resize", look);
@@ -528,6 +529,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     if (lenisRef.current) lenisRef.current.scrollTo(y, { duration: 1.6 });
     else window.scrollTo({ top: y, behavior: "smooth" });
   }, []);
+  useEffect(watchKeyboard, []);
   const [isFull, setIsFull] = useState(false);
   useEffect(() => {
     const look = () => setIsFull(document.fullscreenElement !== null);

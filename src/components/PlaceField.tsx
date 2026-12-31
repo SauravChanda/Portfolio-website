@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { findPlaces, goTo, shareLocation, unpickWeather, useWeather, type Place } from "@/lib/weather";
 
 /** Drawn in squares, like the weather above it. */
@@ -59,27 +60,15 @@ export function PlaceField() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  // On a phone the panel stands at the foot of the screen, just where the keyboard comes up. It rides up on top of it.
+  // A keyboard on the screen leaves little of it, so while it is there the panel is only this field and what it finds, at
+  // the top. It has to be there before the keyboard is, or the browser starts to push the page about
   const typing = text !== null;
-  useEffect(() => {
-    const seen = window.visualViewport;
+  useLayoutEffect(() => {
     const panel = input.current?.closest<HTMLElement>(".time-panel");
-    if (!typing || !seen || !panel) return;
-    const fit = () => {
-      const under = window.innerHeight - seen.height - seen.offsetTop;
-      const foot = parseFloat(getComputedStyle(panel).bottom);
-      const over = seen.scale < 1.05 && under > 120 ? under - foot + 8 : 0;
-      panel.style.setProperty("--lift", `${-Math.max(0, Math.round(over))}px`);
-    };
-    fit();
-    seen.addEventListener("resize", fit);
-    seen.addEventListener("scroll", fit);
-    return () => {
-      seen.removeEventListener("resize", fit);
-      seen.removeEventListener("scroll", fit);
-      panel.style.removeProperty("--lift");
-    };
-  }, [typing, found]);
+    if (!typing || !panel || !window.matchMedia("(pointer: coarse)").matches) return;
+    panel.dataset.typing = "";
+    return () => void delete panel.dataset.typing;
+  }, [typing]);
 
   const leave = () => {
     setText(null);
@@ -153,6 +142,9 @@ export function PlaceField() {
             </button>
           )}
         </label>
+        <button type="button" onClick={() => input.current?.blur()} aria-label="Stop searching" className="typing-only h-10 w-10 shrink-0 items-center justify-center text-stencil">
+          <X className="h-5 w-5" />
+        </button>
         <button
           type="button"
           disabled={status === "asking"}
@@ -163,13 +155,13 @@ export function PlaceField() {
           data-says="My location"
           aria-label="My location"
           aria-pressed={Boolean(where?.mine)}
-          className={`flex h-10 w-10 shrink-0 items-center justify-center bg-[#33211a] hover:text-gold ${where?.mine ? "text-gold" : "text-stencil"} ${waiting ? "animate-pulse" : ""}`}
+          className={`not-typing flex h-10 w-10 shrink-0 items-center justify-center bg-[#33211a] hover:text-gold ${where?.mine ? "text-gold" : "text-stencil"} ${waiting ? "animate-pulse" : ""}`}
         >
           <Glyph of="here" />
         </button>
       </div>
       {found && (
-        <ul id={list} role="listbox" aria-label="Places" className="mt-1.5">
+        <ul id={list} role="listbox" aria-label="Places" className="places mt-1.5">
           {found.map((p, i) => (
             <li
               key={p.id}
@@ -185,7 +177,7 @@ export function PlaceField() {
               <span className="truncate text-[13px] text-stencil-dim">{p.region}</span>
             </li>
           ))}
-          {!found.length && <li className="px-2.5 py-2 text-[14px] text-stencil-dim">No such place</li>}
+          {!found.length && <li className="col-span-2 px-2.5 py-2 text-[14px] text-stencil-dim">No such place</li>}
         </ul>
       )}
       {!found && wrong && (
@@ -194,7 +186,7 @@ export function PlaceField() {
         </p>
       )}
       {!found && report && (
-        <p className="flex justify-between gap-2 px-1 pt-2 text-[12px] leading-snug text-stencil-dim">
+        <p className="not-typing flex justify-between gap-2 px-1 pt-2 text-[12px] leading-snug text-stencil-dim">
           <span>{!picked && report.cover && `${report.cover} of snow`}</span>
           <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="hover:text-gold">
             Open-Meteo.com

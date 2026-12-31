@@ -316,7 +316,7 @@
       top: auto;
       right: 50%;
       bottom: calc(12px + env(safe-area-inset-bottom));
-      translate: 50% var(--lift, 0);
+      translate: 50%;
     }
     @variant flat {
       top: 10px;
@@ -324,8 +324,66 @@
       bottom: auto;
       width: auto;
       max-height: calc(100dvh - 20px);
-      translate: 0 var(--lift, 0);
+      translate: none;
     }
+  }
+
+  /* While somebody types on a touch screen: only the field and what it finds, above the keyboard. See PlaceField */
+  .typing-only {
+    display: none;
+  }
+  .time-panel[data-typing] {
+    display: block !important;
+    > :not(.place-field) {
+      display: none !important;
+    }
+    .place-field > div {
+      margin-top: 0 !important;
+    }
+    .typing-only {
+      display: flex !important;
+    }
+    .not-typing {
+      display: none !important;
+    }
+    .places {
+      display: grid !important;
+    }
+    .places > li {
+      height: 44px !important;
+    }
+    @variant phone {
+      top: calc(var(--seen-top, 0px) + 8px) !important;
+      right: 50% !important;
+      bottom: auto !important;
+      translate: 50% !important;
+      width: min(440px, 100vw - 16px) !important;
+      max-height: calc(var(--seen-height, 100dvh) - 16px) !important;
+      padding: 8px !important;
+    }
+    /* The keyboard leaves room for the field and two lines there */
+    @variant flat {
+      top: calc(var(--seen-top, 0px) + 4px) !important;
+      width: min(560px, 100vw - 2 * var(--edge)) !important;
+      max-height: calc(var(--seen-height, 100dvh) - 8px) !important;
+      padding: 6px !important;
+      .place-field > div > div > * {
+        height: 36px !important;
+      }
+      .places {
+        grid-template-columns: 1fr 1fr !important;
+        column-gap: 6px;
+        margin-top: 4px;
+      }
+      .places > li {
+        height: 30px !important;
+      }
+    }
+  }
+  /* The panels at the side end where the keyboard begins, so that all of them can be scrolled into view */
+  :root[data-keyboard] .drawer-in {
+    height: var(--seen-height) !important;
+    margin-top: var(--seen-top) !important;
   }
 
   /* About me, next to the pilot himself. The sizes are the ones in AboutDrawer.tsx */

@@ -46,7 +46,7 @@ export interface World {
   prepareLamps: () => void;
   /** Sets off what the scene is about, at the place that was clicked. */
   /** `byTap`: nothing can be carried here, so a tap does that as well. */
-  click: (nx: number, ny: number, byTap?: boolean) => void;
+  click: (nx: number, ny: number, byTap?: boolean) => boolean;
   /** The colour along the top of the window, as the last picture has it. */
   topColour: () => string;
   /** Takes hold of something in the scene at that place, if there is anything. From then on `carry` moves it, until `drop`. */
@@ -61,6 +61,8 @@ export interface World {
   touch: (on: boolean) => void;
   /** Whether the mouse is on something that can be clicked. */
   pointed: () => boolean;
+  /** The stop where the spider has come to stand, or -1 while it is on its way. */
+  stands: () => number;
   /** Where to tap the scene, from -1 to 1 each way, until the visitor has done so. */
   tap: () => { x: number; y: number } | null;
   /** The same as a click, for the button in the caption. */
@@ -245,6 +247,8 @@ export function createWorld(view: View, reducedMotion: boolean): World {
   /** The stop it is standing at, or -1 on the way. */
   let now = -1;
   let inviting = false;
+  /** The same, but only once it has got there and has its feet on the ground. */
+  let stands = -1;
   const mouseAt = new THREE.Vector2();
   let pointing: THREE.Vector2 | null = null;
   let pointed = false;
@@ -755,7 +759,8 @@ export function createWorld(view: View, reducedMotion: boolean): World {
       // By where the spider is and not by the page, which may be scenes ahead of it: otherwise the bridge would be put away
       // while it is still running across
       stations.update(elapsed, seen, light, dt, walker.hands);
-      inviting = now >= 0 && !tried[now] && !room && job.there > 0.95;
+      stands = now >= 0 && job.there > 0.95 ? now : -1;
+      inviting = stands >= 0 && !tried[stands] && !room;
 
       // At the containers the railing is in between. By the spider, so that it is done when it arrives
       dots.uDots.value = 1 - smoothstep(0.1, 0.34, Math.abs(at - STOP.agents));
@@ -790,12 +795,13 @@ export function createWorld(view: View, reducedMotion: boolean): World {
     },
     click(nx, ny, byTap = false) {
       const at = found(nx, ny);
-      if (!at) return;
+      if (!at) return false;
       tried[now] = true;
       visitorActed();
       // Where nothing can be dragged, a tap puts the loose ends in their places first
-      if (byTap && stations.plays[now].handles?.mend()) return;
+      if (byTap && stations.plays[now].handles?.mend()) return true;
       stations.plays[now].act(now === STOP.start || now === STOP.robots || now === STOP.clinic ? at : undefined);
+      return true;
     },
     topColour: () => output.topColour(),
     grab(nx, ny, finger) {
@@ -825,6 +831,7 @@ export function createWorld(view: View, reducedMotion: boolean): World {
       touch = on;
     },
     pointed: () => pointed,
+    stands: () => stands,
     tap() {
       const at = touch && inviting && !hand && stations.plays[now].tap;
       if (!at) return null;

@@ -1,6 +1,8 @@
 "use client";
 
+import { TipCorner } from "@/components/DidYouKnow";
 import { VoiceButton } from "@/components/VoiceButton";
+import type { Show } from "@/data/tips";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { SpiderStampIcon } from "@/components/SpiderStampIcon";
@@ -13,6 +15,7 @@ interface WorkbenchFooterProps {
   onOpenAgents: () => void;
   onOpenMcp: () => void;
   onOpenAgentView: () => void;
+  onShow: (what: Show) => void;
 }
 
 const LINK = "text-left underline-offset-4 hover:text-gold hover:underline";
@@ -38,6 +41,7 @@ export function WorkbenchFooter({
   onOpenAgents,
   onOpenMcp,
   onOpenAgentView,
+  onShow,
 }: WorkbenchFooterProps) {
   const { profile, meta } = PORTFOLIO;
   const ext = { target: "_blank", rel: "noreferrer", className: LINK } as const;
@@ -73,7 +77,9 @@ export function WorkbenchFooter({
           <SpiderStampIcon scale={2} className="-my-10 ml-auto hidden md:block" />
         </div>
 
-        <div className="mt-14 grid grid-cols-2 gap-x-6 gap-y-10 border-t-2 border-verdigris-deep pt-9 md:grid-cols-4">
+        <TipCorner onShow={onShow} />
+
+        <div className="mt-12 grid grid-cols-2 gap-x-6 gap-y-10 border-t-2 border-verdigris-deep pt-9 md:grid-cols-4">
           <Column title="Work">
             <button type="button" className={LINK} onClick={onOpenAgents}>
               AI agents

@@ -10,7 +10,7 @@ const BARS = [[1, 2], [3, 3], [2, 4], [4, 3], [1, 4], [2, 2]] as const;
 const MOST = 5;
 
 /** Has him say something. The bars move with his voice, and another press stops it. */
-export function VoiceButton({ line, className = "" }: { line: LineId; className?: string }) {
+export function VoiceButton({ line, label, className = "" }: { line: LineId; label?: string; className?: string }) {
   const speaks = useTelling()?.id === line;
   const bars = useRef<(SVGRectElement | null)[]>([]);
   useEffect(() => {
@@ -37,7 +37,7 @@ export function VoiceButton({ line, className = "" }: { line: LineId; className?
       type="button"
       onClick={() => tell(line)}
       aria-label={speaks ? "Stop" : "Hear it in Saurav's voice"}
-      data-says={speaks ? "Stop" : "Hear it in my voice"}
+      data-says={label ? undefined : speaks ? "Stop" : "Hear it in my voice"}
       className={`plate plate-dark pointer-events-auto flex shrink-0 items-center justify-center ${speaks ? "text-gold" : ""} ${className}`}
     >
       <svg aria-hidden="true" viewBox={`0 0 ${BARS.length * 2 - 1} ${MOST * 2}`} width={BARS.length * 4 - 2} height={MOST * 4} shapeRendering="crispEdges" fill="currentColor">
@@ -45,6 +45,7 @@ export function VoiceButton({ line, className = "" }: { line: LineId; className?
           <rect key={i} ref={(el) => void (bars.current[i] = el)} x={i * 2} y={MOST - h} width={1} height={h * 2} />
         ))}
       </svg>
+      {label && <span className="ml-3 text-base font-semibold leading-none">{speaks ? "Stop" : label}</span>}
     </button>
   );
 }

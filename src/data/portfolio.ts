@@ -76,7 +76,7 @@ export const PORTFOLIO = {
     llmsTxtPath: "/llms.txt",
     resumePath: "/resume",
     version: "3.0.0",
-    updatedAt: "2026",
+    updatedAt: "2027",
   },
   profile: {
     name: "Saurav Chanda",

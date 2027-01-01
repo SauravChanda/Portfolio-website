@@ -106,6 +106,12 @@
   45% { transform: translateY(2px); }
   70% { transform: none; }
 }
+@keyframes post {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
 @keyframes tap {
   0% {
     background-position: 0 0;
@@ -267,7 +273,7 @@
     transition: opacity 0.3s, color 1s;
     /* Above the route bar, where there is no room for it beside them. The same as STACKED in lib/phone.ts */
     @media (max-width: 1179px), (max-aspect-ratio: 21/20) {
-      bottom: 146px;
+      bottom: 160px;
     }
     @variant phone {
       right: var(--edge-right);
@@ -657,7 +663,7 @@
     --out: 28px;
     background-position: 100% 0;
   }
-  /* The hand on touch screens. It taps, then rests a while */
+  /* The hand on what can be clicked. It taps, then rests a while */
   .tap-here {
     display: none;
     position: fixed;
@@ -671,11 +677,9 @@
     background-size: 200% 100%;
     image-rendering: pixelated;
   }
-  @media (hover: none) {
-    .tap-here.tapping {
-      display: block;
-      animation: tap 2.4s step-end infinite;
-    }
+  .tap-here.tapping {
+    display: block;
+    animation: tap 2.4s step-end infinite;
   }
   @media (prefers-reduced-motion: reduce) {
     .tap-here.tapping {
@@ -782,6 +786,78 @@
       calc(var(--tip) - 2px) 100%, calc(var(--tip) - 2px) calc(100% - 2px), calc(var(--tip) - 4px) calc(100% - 2px), calc(var(--tip) - 4px) calc(100% - 4px), calc(var(--tip) - 6px) calc(100% - 4px), calc(var(--tip) - 6px) calc(100% - 6px),
       2px calc(100% - 6px), 2px calc(100% - 8px), 0 calc(100% - 8px)
     );
+  }
+  /* The same signpost further on: what comes next. It can be clicked */
+  .next-note {
+    pointer-events: auto;
+    animation: post 0.3s steps(4) both;
+    &:hover {
+      background: #fffdf4;
+    }
+  }
+  /* What there is to do at a stop, under its question mark in the menu */
+  .tip-note {
+    position: fixed;
+    top: 82px;
+    right: 32px;
+    z-index: 25;
+    width: max-content;
+    max-width: 292px;
+    padding: 14px 18px 15px;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.36;
+    color: var(--color-ink);
+    background: #fff6e2;
+    pointer-events: none;
+    animation: post 0.3s steps(4) both;
+    clip-path: polygon(
+      0 2px, 2px 2px, 2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
+      100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px)
+    );
+    @variant phone {
+      top: calc(68px + env(safe-area-inset-top));
+      right: var(--edge-right);
+      left: var(--edge);
+      width: auto;
+      max-width: 354px;
+      padding: 11px 14px 12px;
+      font-size: 15px;
+    }
+    @variant flat {
+      left: auto;
+      max-width: 270px;
+    }
+  }
+  .tip-panel {
+    width: 300px;
+    @variant flat {
+      width: 330px;
+    }
+  }
+  .tip-corner {
+    margin-top: 48px;
+    max-width: 760px;
+    padding: 24px 26px;
+    background: #2c1d15;
+    clip-path: polygon(0 12px, 12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+  }
+  .tip-text {
+    margin-top: 16px;
+    min-height: 2.5em;
+    font-family: var(--font-sign);
+    font-size: 27px;
+    font-stretch: 80%;
+    font-weight: 600;
+    line-height: 1.25;
+    text-wrap: pretty;
+    @variant phone {
+      min-height: 3.9em;
+      font-size: 23px;
+    }
+    @variant flat {
+      min-height: 2.5em;
+    }
   }
   @media (max-width: 719px) {
     .route,

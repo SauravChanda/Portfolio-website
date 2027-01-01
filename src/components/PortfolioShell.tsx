@@ -8,6 +8,7 @@ import { AboutDrawer, roomBesideAbout } from "@/components/AboutDrawer";
 import { AgentsDrawer } from "@/components/AgentsDrawer";
 import { AgentViewOverlay } from "@/components/AgentViewOverlay";
 import { CursorSays } from "@/components/CursorSays";
+import { foundOut, QuestionIcon, TipNote, TipPanel } from "@/components/DidYouKnow";
 import { MechScrollScene } from "@/components/MechScrollScene";
 import { PaperCaseStudyDrawer } from "@/components/PaperCaseStudyDrawer";
 import { PaperMcpDrawer } from "@/components/PaperMcpDrawer";
@@ -27,6 +28,7 @@ import { WeatherIcon } from "@/components/WeatherIcon";
 import { WeatherWindow } from "@/components/WeatherWindow";
 import { WorkbenchFooter } from "@/components/WorkbenchFooter";
 import { WorkbenchPreloader } from "@/components/WorkbenchPreloader";
+import type { Show } from "@/data/tips";
 import { PORTFOLIO, type CaseStudy } from "@/data/portfolio";
 import { cue } from "@/lib/sound/cues";
 import { audible, comeIn, muffle, soundHere, toggleSound, useSound, walkedTo } from "@/lib/sound/sound";
@@ -54,9 +56,14 @@ interface Act {
   line?: LineId;
   /** What the visitor can do in this scene by clicking it. */
   play: string;
+  /** What comes after it, on the signpost for whoever stands still here. */
+  next: string;
   /** The button that opens a panel: a project, the agents or the MCP server. */
   more?: { opens: CaseStudy["slug"] | "agents" | "mcp"; label: string };
 }
+
+/** The small panels. */
+type Dial = "time" | "weather" | "sound" | "tips";
 
 const ACTS: Act[] = [
   {
@@ -64,18 +71,20 @@ const ACTS: Act[] = [
     label: "Start",
     heightVh: 160,
     headline: HEADLINES.hero,
-    text: "I'm Saurav, co-founder of JboxAI and tech lead at Ymir.",
+    text: "I'm Saurav, co-founder of JboxAI and tech lead at Ymir. This walk goes from what I do now back to where I started.",
     line: "start",
     play: "send out an agent",
+    next: "First stop: JboxAI",
   },
   {
     id: "jboxai",
     label: "JboxAI",
     heightVh: 165,
     headline: HEADLINES.jboxai,
-    text: "I co-founded it and built most of the platform. It plans the whole product before it writes code.",
+    text: "This is what I do now. I co-founded it and built most of the platform.",
     line: "jboxai",
     play: "hand it a brief",
+    next: "Next: running many agents",
     more: { opens: "jboxai", label: "How it works" },
   },
   {
@@ -86,6 +95,7 @@ const ACTS: Act[] = [
     text: "I build the sandboxes, memory and guardrails that let them work side by side.",
     line: "agents",
     play: "add an agent",
+    next: "Next: Specc, 2023",
     more: { opens: "agents", label: "What I'm working on" },
   },
   {
@@ -93,9 +103,10 @@ const ACTS: Act[] = [
     label: "APIs",
     heightVh: 165,
     headline: HEADLINES.specc,
-    text: "I led Specc at Ymir. People draw how two APIs connect, and Gemini suggests which field goes where.",
+    text: "I led Specc at Ymir from 2023 to 2024. People draw how two APIs connect, and Gemini helps.",
     line: "specc",
     play: "start the pump",
+    next: "Next: Dr.Dropin, 2021",
     more: { opens: "specc", label: "Read about Specc" },
   },
   {
@@ -103,9 +114,10 @@ const ACTS: Act[] = [
     label: "Clinic",
     heightVh: 165,
     headline: HEADLINES.clinic,
-    text: "I led Dr.Dropin at Ymir. Patients book and meet their doctor by video, and clinics run their day in it.",
+    text: "I led Dr.Dropin at Ymir from 2021 to 2023. Patients book a doctor in it, and meet them on video.",
     line: "clinic",
     play: "book a slot",
+    next: "Next: where I started, 2019",
     more: { opens: "dr-dropin", label: "Read about Dr.Dropin" },
   },
   {
@@ -113,9 +125,10 @@ const ACTS: Act[] = [
     label: "Vehicles",
     heightVh: 175,
     headline: HEADLINES.map,
-    text: "People at ATI Motors made maps with it for autonomous vehicles that carry cargo from place to place.",
+    text: "That was at ATI Motors, from 2019 to 2021. People made maps with it for vehicles that carry cargo by themselves.",
     line: "map",
     play: "add a stop",
+    next: "Last stop: this site",
     more: { opens: "ati-motors", label: "Read about ATI Motors" },
   },
   {
@@ -126,10 +139,13 @@ const ACTS: Act[] = [
     text: "It has its own MCP server, so an AI can look up my work and answer questions about it.",
     line: "mcp",
     play: "ask it something",
+    next: "Say hello",
     more: { opens: "mcp", label: "Connect your AI" },
   },
 ];
 const LAST = ACTS.length - 1;
+/** How long somebody stands at a stop before the signpost comes up, in ms. */
+const STANDS = 5000;
 /** Where the walk was left on a phone, for whoever comes back from the resume. */
 let leftAt = 0;
 /** The visitor has come in through the button on the loading screen. Asked once a visit. */
@@ -167,8 +183,8 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   /** The visitor is dragging the view round, and the words make way. */
   const [looking, setLooking] = useState(false);
   /** The small panel that is open: the dial for the time, the window for the weather, or the radio for the sound. They share one place. */
-  const [dial, setDial] = useState<"time" | "weather" | "sound" | null>(null);
-  const toggleDial = useCallback((which: "time" | "weather" | "sound") => setDial((v) => (v === which ? null : which)), []);
+  const [dial, setDial] = useState<Dial | null>(null);
+  const toggleDial = useCallback((which: Dial) => setDial((v) => (v === which ? null : which)), []);
   /** The time shown in the menu. Empty until the visitor's clock is known. */
   const [clock, setClock] = useState("");
 
@@ -643,6 +659,38 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     return () => window.clearTimeout(id);
   }, [offering]);
 
+  // Whoever stands still for a while is told what comes next, and can go there with a click. On phones the arrow does that
+  const [standsAt, setStandsAt] = useState(-1);
+  const arrived = !live || standsAt === activeAct;
+  const standing = arrived && walked && landed && !phone && !inFooter && !meeting && !panelOpen && !dial && !mobileMenuOpen && !askOpen && !telling;
+  /** The tip of a stop comes up at the start as well, and on phones. */
+  const tipping = live && arrived && landed && !inFooter && !meeting && !looking && !panelOpen && !dial && !mobileMenuOpen && !askOpen && !telling && !(sound.waiting && soundOn);
+  /** How often something in the scenes has been set off. */
+  const [done, setDone] = useState(0);
+  const onTried = useCallback((stop: number) => {
+    foundOut(stop);
+    setDone((n) => n + 1);
+  }, []);
+  const [heading, setHeading] = useState(false);
+  useEffect(() => {
+    setHeading(false);
+    if (!standing) return;
+    const id = window.setTimeout(() => setHeading(true), STANDS);
+    return () => window.clearTimeout(id);
+  }, [standing, activeAct]);
+
+  /** For "Did you know?": does it, or goes where it can be done. */
+  const showMe = (what: Show) => {
+    setDial(null);
+    if (what === "about") return openAbout();
+    if (what === "jump") return jumpToAct(activeAct < 3 ? LAST : 0);
+    if (typeof what === "object") return jumpToAct(what.stop);
+    if (what === "play") return void playRef.current?.();
+    // From the foot of the page back to where there is something to see
+    if (inFooter) jumpToAct(LAST);
+    window.setTimeout(() => setDial(what), inFooter ? 1600 : 0);
+  };
+
   if (viewMode === "agent") {
     return (
       <div className="min-h-screen bg-bark text-stencil">
@@ -700,6 +748,8 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
           setSceneReady(true);
         }}
         playRef={playRef}
+        onTried={onTried}
+        onStand={setStandsAt}
         alongRef={alongRef}
         onPilotClick={openAbout}
         meeting={meeting}
@@ -756,6 +806,17 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
             >
               <SoundIcon on={soundOn} held={sound.waiting} className={lift} />
             </button>
+            <button
+              type="button"
+              data-dial
+              onClick={() => toggleDial("tips")}
+              data-says="Did you know?"
+              aria-label="Did you know? What there is to do here"
+              aria-expanded={dial === "tips"}
+              className="group hidden h-full items-center border-l border-[#4a3628] pl-2.5 pr-3 min-[860px]:flex"
+            >
+              <QuestionIcon className={lift} />
+            </button>
           </div>
         </nav>
 
@@ -784,6 +845,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         onJump={jumpToAct}
         onContact={goToEnd}
         onDial={setDial}
+        onTips={() => setDial("tips")}
         onAbout={openAbout}
         onMcp={() => setMcpOpen(true)}
         onAgentView={() => setViewMode("agent")}
@@ -814,7 +876,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
                     {act.more.label}
                   </button>
                 )}
-                {act.line && <VoiceButton line={act.line} className="h-11 w-12" />}
+                {act.line && <VoiceButton line={act.line} label={i === 0 ? "Hear it from me" : undefined} className={i === 0 ? "h-11 px-4" : "h-11 w-12"} />}
                 {/* The cursor says what a click on the scene does. This is for people without a mouse: it shows only when tabbed to */}
                 {live && (
                   <button type="button" onClick={() => playRef.current?.()} className={`plate-cream sr-only focus-visible:not-sr-only focus-visible:!px-5 focus-visible:!py-3 ${captionButton}`}>
@@ -850,6 +912,14 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
           <span className="hidden pointer-coarse:inline">Swipe up to move</span>
         </p>
       )}
+      {heading && (
+        <button type="button" onClick={() => (activeAct < LAST ? jumpToAct(activeAct + 1) : goToEnd())} className="scroll-note next-note">
+          <PixelIcon art={DOWN} ink={DOWN_INK} px={2} className="down" />
+          {ACTS[activeAct].next}
+        </button>
+      )}
+      <TipNote stop={activeAct} standing={tipping} done={done} />
+      <TipPanel open={dial === "tips" && !inFooter && !panelOpen} stop={activeAct} onClose={closeDial} onShow={showMe} />
       <TimeDial open={dial === "time" && !inFooter && !panelOpen} onClose={closeDial} />
       <WeatherWindow open={dial === "weather" && !inFooter && !panelOpen} onClose={closeDial} />
       <SoundRadio open={dial === "sound" && !inFooter && !panelOpen} onClose={closeDial} />
@@ -872,6 +942,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         onOpenAgents={() => setAgentsOpen(true)}
         onOpenMcp={() => setMcpOpen(true)}
         onOpenAgentView={() => setViewMode("agent")}
+        onShow={showMe}
       />
 
       <PaperCaseStudyDrawer study={activeStudy} onClose={() => setActiveStudy(null)} />

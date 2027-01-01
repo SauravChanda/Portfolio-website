@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { QuestionIcon } from "@/components/DidYouKnow";
 import { PixelIcon } from "@/components/PixelIcon";
 
 const LETTER = ["wwwwwwwwwww", "wowwwwwwwow", "wwowwwwwoww", "wwwowwwowww", "wwwwowowwww", "wwwwwowwwww", "wwwwwwwwwww"];
@@ -22,6 +23,7 @@ interface PhoneMenuProps {
   onJump: (stop: number) => void;
   onContact: () => void;
   onDial: (which: MenuDial["id"]) => void;
+  onTips: () => void;
   onAbout: () => void;
   onMcp: () => void;
   onAgentView: () => void;
@@ -30,7 +32,7 @@ interface PhoneMenuProps {
 }
 
 /** Everything there is, on one screen: the stops as pictures, the world's own dials, and the rest. */
-export function PhoneMenu({ open, stops, active, dials, onClose, onJump, onContact, onDial, onAbout, onMcp, onAgentView, fullScreen }: PhoneMenuProps) {
+export function PhoneMenu({ open, stops, active, dials, onClose, onJump, onContact, onDial, onTips, onAbout, onMcp, onAgentView, fullScreen }: PhoneMenuProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -89,6 +91,10 @@ export function PhoneMenu({ open, stops, active, dials, onClose, onJump, onConta
             ))}
           </div>
           <div className="grid grid-cols-2 gap-1.5">
+            <button type="button" data-dial onClick={does(onTips)} className={`${link} col-span-2 gap-3 text-gold`}>
+              <QuestionIcon />
+              Did you know?
+            </button>
             <button type="button" onClick={does(onAbout)} className={link}>
               About me
             </button>

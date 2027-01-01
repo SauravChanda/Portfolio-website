@@ -25,6 +25,10 @@ interface MechScrollSceneProps {
   scrollProgressRef: React.MutableRefObject<number>;
   /** `live` is false when there is no 3D. */
   onReady: (live: boolean) => void;
+  /** Something in the scene at this stop has been set off or picked up. */
+  onTried: (stop: number) => void;
+  /** The stop where the spider has come to stand, or -1 once it sets off. */
+  onStand: (stop: number) => void;
   /** Filled in with what sets the current scene off, for a button outside of it. */
   playRef: React.MutableRefObject<(() => void) | null>;
   /** Filled in with how far along the walk the spider is, in stops, which in a hurry is behind the page. */
@@ -57,7 +61,7 @@ const OPENS = 12000;
 const HELLO = { after: 4, lasts: 2.6 };
 
 /** Runs the 3D world behind the page and feeds it scroll, pointer and clicks. */
-export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef, onPilotClick, meeting, room, onMeet, onLook }: MechScrollSceneProps) {
+export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, playRef, alongRef, onPilotClick, meeting, room, onMeet, onLook }: MechScrollSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   /** As tall as the window is with the browser's own bars in view. */
   const seenRef = useRef<HTMLSpanElement | null>(null);
@@ -111,6 +115,10 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
     worldRef.current?.greet(on);
     setSays(on);
   }, []);
+  const onTriedRef = useRef(onTried);
+  onTriedRef.current = onTried;
+  const onStandRef = useRef(onStand);
+  onStandRef.current = onStand;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   /** There is something to see. */
@@ -219,6 +227,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
           // What follows is no click on the scene
           dragged = true;
           root.classList.add("holding");
+          onPlayed();
           return;
         }
         press = { id: e.pointerId, x: e.clientX, y: e.clientY, far: false };
@@ -280,7 +289,15 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
         e.preventDefault();
         e.stopPropagation();
       };
-      const onClick = (e: MouseEvent) => w.click(...at(e), view.phone !== null);
+      let stood = -1;
+      const onPlayed = () => {
+        onTriedRef.current(Math.round(scrollProgressRef.current * (STOPS.length - 1)));
+        // Somebody who has found out with a mouse that scenes can be clicked needs no hand to show it any more
+        if (!finger) w.touch(false);
+      };
+      const onClick = (e: MouseEvent) => {
+        if (w.click(...at(e), view.phone !== null)) onPlayed();
+      };
       const onResize = () => {
         // Some browsers make the page smaller for the keyboard. The scene does not have to follow that
         if (typingIn() && container.clientWidth === view.seen.w) return;
@@ -366,7 +383,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
           tintBars(w.topColour());
         }
         const f = scrollProgressRef.current * (STOPS.length - 1);
-        if (finger && !walked && f > 0.3) {
+        if (!walked && f > 0.3) {
           walked = true;
           w.touch(true);
         }
@@ -383,10 +400,12 @@ export function MechScrollScene({ scrollProgressRef, onReady, playRef, alongRef,
           spot.style.transform = `translate(${(x - s / 2).toFixed(1)}px, ${(y - s / 2).toFixed(1)}px)`;
           spot.style.visibility = covered || meetingRef.current ? "hidden" : "visible";
         }
-        // Touch screens have no cursor, so a hand shows where to tap
+        // A hand shows where to tap or click
         const hand = tapRef.current;
         if (hand) {
-          const at = covered || meetingRef.current ? null : w.tap();
+          const stop = w.stands();
+          if (stop !== stood) onStandRef.current((stood = stop));
+          const at = covered || meetingRef.current || (over && w.pointed()) ? null : w.tap();
           hand.classList.toggle("tapping", at !== null);
           if (at) {
             const [x, y] = inWindow(at);

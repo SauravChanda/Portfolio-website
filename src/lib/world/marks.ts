@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { MARKS, marking } from "@/lib/world/elements";
-import { CODE_FONT as CODE, screenCanvas, SIGN_FONT as SIGN } from "@/lib/world/kit";
+import { CODE_FONT as CODE, screenCanvas, SIGN_FONT as SIGN, SIGN_SIZE } from "@/lib/world/kit";
 import { groundHeight } from "@/lib/world/terrain";
 
 /**
@@ -205,11 +205,11 @@ export function wordSheet(w: number, h: number, size: number, font: "sign" | "co
       if (tail) [0.7, 0.35].forEach((k, i) => c.fillRect(W / 2 - tail * PX * k, h * PX + (i * tail * PX) / 2, tail * PX * k * 2, (tail * PX) / 2));
       c.globalCompositeOperation = "lighter";
       c.fillStyle = "#f00";
-      c.font = `700 ${size * PX}px ${font === "sign" ? SIGN : CODE}`;
+      c.font = `700 ${size * PX * (font === "sign" ? SIGN_SIZE : 1)}px ${font === "sign" ? SIGN : CODE}`;
       c.textAlign = "center";
       c.letterSpacing = font === "sign" ? "1px" : "0px";
       c.textBaseline = "middle";
-      c.fillText(word, W / 2, (h * PX) / 2 + size * PX * (font === "sign" ? 0.08 : 0.02));
+      c.fillText(word, W / 2, (h * PX) / 2 + size * PX * (font === "sign" ? 0 : 0.02));
       tex.needsUpdate = true;
     },
     dispose() {

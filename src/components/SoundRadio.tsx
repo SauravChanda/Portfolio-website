@@ -216,7 +216,7 @@ export function SoundRadio({ open, onClose }: { open: boolean; onClose: () => vo
             type="button"
             onClick={() => setMix({ [part]: shown[part] ? 0 : before.current[part] })}
             aria-pressed={shown[part] > 0}
-            className={`flex h-[58px] flex-1 flex-col items-center justify-center gap-2 border-b-[3px] text-[13px] font-medium leading-none hover:-translate-y-[3px] ${
+            className={`flex h-[58px] flex-1 flex-col items-center justify-center gap-2 border-b-[3px] text-[14px] font-medium leading-none hover:-translate-y-[3px] ${
               shown[part] ? "border-gold" : "border-transparent text-stencil-dim"
             }`}
           >
@@ -225,7 +225,7 @@ export function SoundRadio({ open, onClose }: { open: boolean; onClose: () => vo
           </button>
         ))}
       </div>
-      <div className="mt-2.5 flex justify-between flat:col-start-2 border-t border-[#4a3628] px-1 pt-2.5 text-[13px] font-medium leading-snug">
+      <div className="mt-2.5 flex justify-between flat:col-start-2 border-t border-[#4a3628] px-1 pt-2.5 text-[14px] font-medium leading-snug">
         <button type="button" onClick={() => turnSound(!on)} className="py-1.5 text-gold hover:underline">
           {on ? "Turn it all off" : "Turn it on"}
         </button>

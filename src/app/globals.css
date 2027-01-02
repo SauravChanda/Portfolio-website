@@ -14,12 +14,20 @@
   }
 }
 
+/* The font of the site. It is drawn on a grid of 32 squares to its size, so it is sharpest at 16, 32, 48 and 64 pixels. There is one weight, and that stands in for all of them */
 @font-face {
-  font-family: "Anek Latin";
-  src: url("/fonts/AnekLatin-Variable.woff2") format("woff2");
-  font-weight: 100 800;
-  font-stretch: 75% 125%;
+  font-family: "Jersey 25";
+  src: url("/fonts/Jersey25.woff2") format("woff2");
+  font-weight: 100 900;
   font-display: swap;
+}
+/* Places abroad, in the weather search */
+@font-face {
+  font-family: "Jersey 25";
+  src: url("/fonts/Jersey25-Ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+100-130, U+132-151, U+154-17E, U+218-21B, U+1E80-1E85, U+1E9E, U+1EF2-1EF3;
 }
 @font-face {
   font-family: "Schibsted Grotesk";
@@ -47,10 +55,11 @@
   --color-stencil-dim: #cdbd9f;
   --color-gold: #ffc94d;
   --color-mint: #8fd6b4;
-  /* Headings, and the signs in the 3D world. Set narrow, see .font-title */
-  --font-sign: "Anek Latin", "Helvetica Neue", Arial, sans-serif;
+  /* Everything on the walk, and the signs in the 3D world */
+  --font-sign: "Jersey 25", "Helvetica Neue", Arial, sans-serif;
   --font-title: var(--font-sign);
   --font-display: var(--font-sign);
+  /* Only for long text: the project pages, the resume */
   --font-text: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -140,7 +149,7 @@
   html {
     background-color: var(--color-bark);
     color: var(--color-ink);
-    font-family: var(--font-text);
+    font-family: var(--font-sign);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -294,36 +303,41 @@
   }
   .scene-title {
     font-family: var(--font-sign);
-    font-size: clamp(50px, min(5.4vw, 9.6vh), 128px);
-    font-stretch: 75%;
-    font-weight: 700;
-    line-height: 0.93;
-    letter-spacing: -0.012em;
+    font-size: 48px;
+    line-height: 0.94;
     white-space: nowrap;
+    @media (min-width: 1360px) and (min-height: 740px) {
+      font-size: 64px;
+    }
+    @media (min-width: 1900px) and (min-height: 1000px) {
+      font-size: 80px;
+    }
+    @media (min-width: 2400px) and (min-height: 1250px) {
+      font-size: 96px;
+    }
     @variant tall {
-      font-size: min(11.3vw, 7vh, 60px);
+      font-size: min(8vw, 48px);
     }
     @variant flat {
-      font-size: min(36px, 9.8vh, 4.6vw);
+      font-size: min(26px, 8vh);
     }
   }
   .scene-text {
     margin-top: 0.75em;
     max-width: 25em;
-    font-size: clamp(17px, 1.35vw, 26px);
-    font-weight: 500;
-    line-height: 1.42;
+    font-size: clamp(20px, 1.5vw, 32px);
+    line-height: 1.24;
     text-wrap: balance;
     @variant phone {
       margin-top: 8px;
       max-width: none;
-      font-size: min(17px, 4.5vw);
-      line-height: 1.38;
+      font-size: min(18px, 4.7vw);
+      line-height: 1.25;
     }
     @variant flat {
       margin-top: 5px;
-      font-size: 14.5px;
-      line-height: 1.34;
+      font-size: 16px;
+      line-height: 1.2;
     }
   }
   /* The flat scene hangs from its horizon. While loading that is higher up, to have room for the words below */
@@ -361,8 +375,7 @@
       justify-content: center;
       gap: 14px;
       font-family: var(--font-sign);
-      font-size: 38px;
-      font-stretch: 75%;
+      font-size: 32px;
       font-weight: 700;
       line-height: 1;
       letter-spacing: -0.01em;
@@ -373,7 +386,7 @@
     }
     p {
       margin-top: 8px;
-      font-size: 17px;
+      font-size: 20px;
       font-weight: 500;
       line-height: 1.4;
       text-wrap: balance;
@@ -384,7 +397,7 @@
       align-items: center;
       gap: 12px;
       padding-inline: 28px;
-      font-size: 18px;
+      font-size: 20px;
       font-weight: 600;
       line-height: 1;
       transition: opacity 0.25s;
@@ -397,7 +410,8 @@
       top: 90px;
       gap: 16px;
       h2 {
-        font-size: 32px;
+        gap: 10px;
+        font-size: min(26px, 7vw);
       }
       p {
         margin-top: 5px;
@@ -418,7 +432,7 @@
       }
       p {
         margin-top: 2px;
-        font-size: 14px;
+        font-size: 16px;
       }
       button {
         height: 46px;
@@ -582,7 +596,7 @@
     pointer-events: none;
     padding: 6px 11px 7px;
     white-space: nowrap;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 1.2;
     color: var(--color-ink);
@@ -601,7 +615,7 @@
     z-index: 25;
     padding: 14px 14px 9px;
     white-space: nowrap;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 1.2;
     color: var(--color-ink);
@@ -772,7 +786,7 @@
     gap: 10px;
     padding: 9px 14px 15px;
     white-space: nowrap;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 1.2;
     color: var(--color-ink);
@@ -822,7 +836,7 @@
       width: auto;
       max-width: 354px;
       padding: 11px 14px 12px;
-      font-size: 15px;
+      font-size: 16px;
     }
     @variant flat {
       left: auto;
@@ -833,30 +847,6 @@
     width: 300px;
     @variant flat {
       width: 330px;
-    }
-  }
-  .tip-corner {
-    margin-top: 48px;
-    max-width: 760px;
-    padding: 24px 26px;
-    background: #2c1d15;
-    clip-path: polygon(0 12px, 12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
-  }
-  .tip-text {
-    margin-top: 16px;
-    min-height: 2.5em;
-    font-family: var(--font-sign);
-    font-size: 27px;
-    font-stretch: 80%;
-    font-weight: 600;
-    line-height: 1.25;
-    text-wrap: pretty;
-    @variant phone {
-      min-height: 3.9em;
-      font-size: 23px;
-    }
-    @variant flat {
-      min-height: 2.5em;
     }
   }
   @media (max-width: 719px) {
@@ -888,7 +878,7 @@
     right: calc(var(--edge-right) - 2px);
     padding: 10px 13px 11px;
     white-space: nowrap;
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 1.2;
     color: var(--color-ink);
@@ -954,7 +944,7 @@
     align-items: center;
     gap: 7px;
     padding-bottom: 9px;
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 500;
     line-height: 1;
     background: #2c1d15;
@@ -1002,7 +992,6 @@
   }
   .headline {
     font-family: var(--font-display);
-    font-stretch: 75%;
     font-weight: 700;
     line-height: 0.95;
     letter-spacing: -0.012em;
@@ -1096,9 +1085,16 @@
 /* Outside the layers, so that every heading is as wide and as heavy as the next */
 .font-title,
 .font-display {
-  font-stretch: 78%;
-  font-weight: 700;
-  letter-spacing: -0.005em;
+  font-family: var(--font-sign);
+  letter-spacing: 0;
+}
+/* Long text, see --font-text. What is on a button there is still in the font of the site */
+.reads {
+  font-family: var(--font-text);
+}
+.reads .plate {
+  font-family: var(--font-sign);
+  font-size: 1.07em;
 }
 .font-mono-code {
   font-family: var(--font-code);

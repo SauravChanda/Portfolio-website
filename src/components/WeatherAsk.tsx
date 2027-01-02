@@ -85,7 +85,7 @@ export function WeatherAsk({ open, onClose }: { open: boolean; onClose: () => vo
       )}
       <div className="p-3.5" aria-live="polite">
         <h2 className="font-title text-xl font-bold leading-tight">{title}</h2>
-        <p className="mt-1.5 text-[14px] leading-snug">{text}</p>
+        <p className="mt-1.5 text-base leading-snug">{text}</p>
         {!over && (
           <>
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -96,7 +96,7 @@ export function WeatherAsk({ open, onClose }: { open: boolean; onClose: () => vo
                   setAsked(true);
                   void shareLocation();
                 }}
-                className="plate plate-orange px-3 py-2.5 text-[14px] font-semibold leading-none"
+                className="plate plate-orange px-3 py-2.5 text-base font-semibold leading-none"
               >
                 {waiting ? "One moment" : asked ? "Try again" : "Use my weather"}
               </button>
@@ -107,13 +107,13 @@ export function WeatherAsk({ open, onClose }: { open: boolean; onClose: () => vo
                     declineLocation();
                     onClose();
                   }}
-                  className="px-1.5 py-2.5 text-[14px] font-medium leading-none hover:text-gold"
+                  className="px-1.5 py-2.5 text-base font-medium leading-none hover:text-gold"
                 >
                   Not now
                 </button>
               )}
             </div>
-            <p className="mt-3 text-[12px] leading-snug text-stencil-dim">
+            <p className="mt-3 text-sm leading-snug text-stencil-dim">
               Only your rough area goes to Open-Meteo, to look up the weather. This site doesn&apos;t keep it.
             </p>
           </>

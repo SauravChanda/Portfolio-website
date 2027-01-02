@@ -298,7 +298,7 @@ export function TimeDial({ open, onClose }: { open: boolean; onClose: () => void
               setHour(hourNow());
               dialRef.current?.focus({ preventScroll: true });
             }}
-            className="px-1.5 py-1.5 text-[13px] font-medium leading-none text-gold hover:underline"
+            className="px-1.5 py-1.5 text-[14px] font-medium leading-none text-gold hover:underline"
           >
             Back to now
           </button>

@@ -44,7 +44,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: AGAIN_SCRIPT }} />
         <meta name="theme-color" content="#e2dabb" />
         <link rel="describedby" href="/llms.txt" />
-        <link rel="preload" href="/fonts/AnekLatin-Variable.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/Jersey25.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body className="min-h-screen antialiased">
         {children}

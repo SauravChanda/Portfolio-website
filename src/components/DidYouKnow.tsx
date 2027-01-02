@@ -22,25 +22,23 @@ interface Shows {
   onShow: (what: Show) => void;
 }
 
-/** Seconds at a stop before its tip comes up, and how long it stays. */
+/** Seconds before it comes up, and how long it stays. */
 const AFTER = 3;
-const STAYS = 10;
-/** The stops where it has been up, or was not needed. It is said once. */
-const said = new Set<number>();
-/** The visitor has found out by himself. */
-export const foundOut = (stop: number) => said.add(stop);
+const STAYS = 9;
+/** Once a visit, and not at all for somebody who has found out by himself. */
+let said = false;
+export const foundOut = () => (said = true);
 
-/** What there is to do at this stop, for whoever has stood there for a little while. It goes away by itself, or once it has been done. */
-export function TipNote({ stop, standing, done }: { stop: number; standing: boolean; done: number }) {
+/** What there is to do at the start. It comes up once, and only with a mouse: a phone has no room for it. From then on it is up to the visitor to ask. */
+export function TipNote({ standing, done }: { standing: boolean; done: number }) {
   const mouse = useMouse();
   const [up, setUp] = useState(false);
   useEffect(() => {
     setUp(false);
-    if (!standing || said.has(stop)) return;
+    if (!standing || said || !window.matchMedia("(hover: hover)").matches) return;
     let away = 0;
     const id = window.setTimeout(() => {
-      if (said.has(stop)) return;
-      said.add(stop);
+      said = true;
       setUp(true);
       away = window.setTimeout(() => setUp(false), STAYS * 1000);
     }, AFTER * 1000);
@@ -48,22 +46,21 @@ export function TipNote({ stop, standing, done }: { stop: number; standing: bool
       window.clearTimeout(id);
       window.clearTimeout(away);
     };
-  }, [stop, standing, done]);
-  const tip = TIPS.find((t) => t.stop === stop && words(t, mouse));
-  if (!up || !tip) return null;
+  }, [standing, done]);
+  if (!up) return null;
   return (
     <p role="status" className="tip-note">
-      <strong className="flex items-center gap-2 font-title text-lg font-bold leading-none">
+      <strong className="flex items-center gap-2 font-title text-xl leading-none">
         <QuestionIcon ink="#c4491d" px={2} />
         Did you know?
       </strong>
-      <span className="mt-1.5 block">{words(tip, mouse)}</span>
+      <span className="mt-1.5 block">{words(TIPS[0], mouse)}</span>
     </p>
   );
 }
 
-/** One tip after the other: first what can be done at this stop, if there is one, and then the rest in another order every time. */
-function useTips(stop: number | null) {
+/** One tip after the other: first what can be done at this stop, and then what can be done anywhere, in another order every time. */
+function useTips(stop: number) {
   const mouse = useMouse();
   const [at, setAt] = useState(0);
   const [mixed, setMixed] = useState(TIPS);
@@ -78,18 +75,15 @@ function useTips(stop: number | null) {
   useEffect(() => setAt(0), [stop]);
   const list = useMemo(() => {
     const all = mixed.filter((t) => words(t, mouse));
-    if (stop === null) return all;
     const here = TIPS.filter((t) => t.stop === stop && words(t, mouse));
-    const anywhere = all.filter((t) => t.stop === undefined);
-    return [...here, ...anywhere, ...all.filter((t) => t.stop !== undefined && t.stop !== stop)];
+    return [...here, ...all.filter((t) => t.stop === undefined)];
   }, [mixed, mouse, stop]);
   const tip = list[at % list.length];
-  // What belongs to another stop can only be done there
-  const show = tip.stop === undefined ? tip.show : tip.stop === stop ? { what: "play" as const, label: "Show me" } : { what: { stop: tip.stop }, label: "Take me there" };
+  const show = tip.stop === undefined ? tip.show : { what: "play" as const, label: "Show me" };
   return { text: words(tip, mouse), show, next: () => setAt((n) => n + 1) };
 }
 
-/** All of them, one at a time, in a small panel where the ones for the time, the weather and the sound open too. */
+/** One at a time, in a small panel where the ones for the time, the weather and the sound open too. */
 export function TipPanel({ open, stop, onClose, onShow }: Shows & { open: boolean; stop: number; onClose: () => void }) {
   if (!open) return null;
   return <OpenPanel key={stop} stop={stop} onClose={onClose} onShow={onShow} />;
@@ -101,7 +95,7 @@ function OpenPanel({ stop, onClose, onShow }: Shows & { stop: number; onClose: (
   return (
     <section aria-label="Did you know?" className="time-panel tip-panel fixed z-40 p-4 text-stencil" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <h2 className="pt-0.5 pr-8 font-title text-xl font-bold leading-none">Did you know?</h2>
-      <p aria-live="polite" className="mt-3 min-h-[4.2em] text-[17px] leading-[1.4]">
+      <p aria-live="polite" className="mt-3 min-h-[4.2em] text-xl leading-[1.25]">
         {text}
       </p>
       <TipButtons show={show} next={next} onShow={onShow} moreRef={more} />
@@ -112,26 +106,9 @@ function OpenPanel({ stop, onClose, onShow }: Shows & { stop: number; onClose: (
   );
 }
 
-/** At the end of the walk, for what has been missed on the way. */
-export function TipCorner({ onShow }: Shows) {
-  const { text, show, next } = useTips(null);
-  return (
-    <section aria-label="Did you know?" className="tip-corner">
-      <h3 className="flex items-center gap-3 font-title text-xl font-bold leading-none text-gold">
-        <QuestionIcon />
-        Did you know?
-      </h3>
-      <p aria-live="polite" className="tip-text">
-        {text}
-      </p>
-      <TipButtons show={show} next={next} onShow={onShow} />
-    </section>
-  );
-}
-
 function TipButtons({ show, next, onShow, moreRef }: Shows & { show?: { what: Show; label: string }; next: () => void; moreRef?: Ref<HTMLButtonElement> }) {
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[15px] font-semibold leading-none">
+    <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-base font-semibold leading-none">
       {show && (
         <button type="button" onClick={() => onShow(show.what)} className="plate plate-orange px-4 py-3">
           {show.label}

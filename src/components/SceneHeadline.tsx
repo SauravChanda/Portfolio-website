@@ -1,8 +1,8 @@
 /** What each scene says, in two lines. The size of the letters goes by the longest of them, see .scene-title in globals.css. */
 export const HEADLINES = {
   hero: ["I build AI agents", "that build software."],
-  jboxai: ["JboxAI turns a product", "brief into a working app."],
-  agents: ["One coding agent is easy.", "I work on running many."],
+  jboxai: ["From a product brief", "to a working app."],
+  agents: ["One agent is easy.", "I work on many."],
   specc: ["Two apps, connected", "without code."],
   clinic: ["A booking platform", "for doctors in Norway."],
   map: ["Before agents,", "I built a map editor."],

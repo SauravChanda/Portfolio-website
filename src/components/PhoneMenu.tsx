@@ -47,7 +47,7 @@ export function PhoneMenu({ open, stops, active, dials, onClose, onJump, onConta
     onClose();
     what();
   };
-  const link = "flex h-11 items-center bg-[#2c1d15] px-3.5 text-left text-[15px] font-medium leading-none active:bg-[#4a3628]";
+  const link = "flex h-11 items-center bg-[#2c1d15] px-3.5 text-left text-base font-medium leading-none active:bg-[#4a3628]";
   return (
     <div className="phone-menu fixed inset-0 z-[29]" onClick={onClose}>
       <div
@@ -81,7 +81,7 @@ export function PhoneMenu({ open, stops, active, dials, onClose, onJump, onConta
         <div className="grid content-between gap-1.5">
           <div className="grid grid-cols-3 gap-1.5">
             {dials.map((d) => (
-              <button key={d.id} type="button" data-dial onClick={does(() => onDial(d.id))} className="flex h-[68px] flex-col items-center justify-center gap-2 bg-[#2c1d15] text-[13px] font-medium leading-none active:bg-[#4a3628] flat:h-[60px]">
+              <button key={d.id} type="button" data-dial onClick={does(() => onDial(d.id))} className="flex h-[68px] flex-col items-center justify-center gap-2 bg-[#2c1d15] text-[14px] font-medium leading-none active:bg-[#4a3628] flat:h-[60px]">
                 {d.icon}
                 <span className="max-w-full truncate px-1.5">
                   <span className="sr-only">{d.name}: </span>

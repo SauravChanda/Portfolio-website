@@ -140,8 +140,8 @@ export function WorkbenchPreloader({ ready, entered, onEnter, sunTarget, onLande
                     <PixelIcon art={SPEAKER} ink={{ k: "currentColor" }} />
                     Best with the sound on
                   </h2>
-                  <p className="phone:hidden">You're about to walk through my work. It's made for a big screen like this one.</p>
-                  <p className="hidden phone:block">You're about to walk through my work. It's even better on a laptop or desktop.</p>
+                  <p className="phone:hidden">You're about to walk through my work.</p>
+                  <p className="hidden phone:block">You can walk through my work here, but it's better on a laptop or desktop.</p>
                 </div>
                 <button type="button" onClick={(e) => onEnter(e.nativeEvent)} disabled={stage !== "waiting"} className="plate plate-orange">
                   Let's go

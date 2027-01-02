@@ -81,7 +81,7 @@ export function RouteBar({ ref, stops, active, hidden, sunUp, onJump, onSun }: R
               if (e.detail > 0) e.currentTarget.blur();
             }}
             aria-current={i === active ? "step" : undefined}
-            className={`flex items-end justify-center pb-[6px] text-[13px] font-medium leading-none hover:text-gold focus-visible:-outline-offset-4 ${
+            className={`flex items-end justify-center pb-[6px] text-[14px] font-medium leading-none hover:text-gold focus-visible:-outline-offset-4 ${
               i === active ? "text-gold" : "text-stencil"
             }`}
           >

@@ -13,7 +13,7 @@ export default function ResumePage() {
   const { profile, experience, stack } = PORTFOLIO;
 
   return (
-    <div className="min-h-screen bg-zinc-100 py-8 text-zinc-900 print:bg-white print:py-0">
+    <div className="reads min-h-screen bg-zinc-100 py-8 text-zinc-900 print:bg-white print:py-0">
       {/* Screen-only toolbar */}
       <div className="mx-auto mb-6 flex max-w-4xl items-center justify-between px-4 print:hidden">
         <Link

@@ -224,7 +224,7 @@ export function PaperMcpDrawer({ open, onClose }: PaperMcpDrawerProps) {
       aria-label="Ask your AI about me"
     >
       <div
-        className="drawer-in relative flex h-full w-full max-w-[640px] flex-col overflow-y-auto border-l-4 border-verdigris bg-[#f8ebd0] text-ink"
+        className="reads drawer-in relative flex h-full w-full max-w-[640px] flex-col overflow-y-auto border-l-4 border-verdigris bg-[#f8ebd0] text-ink"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-1 flex-col px-5 py-6 sm:px-9 sm:py-8">

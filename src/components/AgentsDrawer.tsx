@@ -34,7 +34,7 @@ export function AgentsDrawer({ open, onClose, onInspectStudy }: AgentsDrawerProp
       aria-label={now.title}
     >
       <div
-        className="drawer-in relative h-full w-full max-w-[640px] overflow-y-auto border-l-4 border-verdigris bg-[#f8ebd0] text-ink"
+        className="reads drawer-in relative h-full w-full max-w-[640px] overflow-y-auto border-l-4 border-verdigris bg-[#f8ebd0] text-ink"
         onClick={(e) => e.stopPropagation()}
       >
         <button

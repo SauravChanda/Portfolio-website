@@ -1,7 +1,9 @@
 /** Small maths and canvas helpers shared by everything in the world. */
 import * as THREE from "three";
 
-export const SIGN_FONT = "'Anek Latin', 'Helvetica Neue', Arial, sans-serif";
+/** It is a wide one, so on a sign it is set a little smaller than the size asked for. */
+export const SIGN_SIZE = 0.9;
+export const SIGN_FONT = "'Jersey 25', 'Helvetica Neue', Arial, sans-serif";
 export const CODE_FONT = "'JetBrains Mono', ui-monospace, Menlo, monospace";
 
 export function clamp01(x: number) {
@@ -79,7 +81,7 @@ export function drawText(
   color: string,
   font: "sign" | "code" = "sign"
 ) {
-  ctx.font = font === "sign" ? `700 ${size}px ${SIGN_FONT}` : `700 ${size}px ${CODE_FONT}`;
+  ctx.font = font === "sign" ? `700 ${size * SIGN_SIZE}px ${SIGN_FONT}` : `700 ${size}px ${CODE_FONT}`;
   ctx.fillStyle = color;
   ctx.textBaseline = "top";
   ctx.fillText(text, x, y);

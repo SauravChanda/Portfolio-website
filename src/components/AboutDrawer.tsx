@@ -62,7 +62,7 @@ export function AboutDrawer({ open, live, onClose, onOpenAgents, onInspectStudy 
       aria-label="About me"
     >
       <div
-        className={`relative overflow-y-auto border-verdigris bg-[#f8ebd0] text-ink ${
+        className={`reads relative overflow-y-auto border-verdigris bg-[#f8ebd0] text-ink ${
           live ? "about-live" : "drawer-in h-full w-full max-w-[640px] border-l-4"
         }`}
         onClick={(e) => e.stopPropagation()}

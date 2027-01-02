@@ -1,5 +1,5 @@
 /** What the button under a tip does. See `showMe` in PortfolioShell. */
-export type Show = "play" | "jump" | "time" | "weather" | "sound" | "about" | { stop: number };
+export type Show = "play" | "time" | "weather" | "sound" | "about";
 
 export interface Tip {
   text: string;
@@ -11,8 +11,8 @@ export interface Tip {
 }
 
 /**
- * What there is to do here, for "Did you know?". Only things to do, and nothing about how the site was made. The first one
- * of every stop also comes up by itself there, once.
+ * What there is to do here, for "Did you know?". Only things to do, and nothing about how the site was made. Nothing here
+ * takes the visitor to another stop. The first one comes up by itself at the start, once.
  */
 export const TIPS: readonly Tip[] = [
   { stop: 0, text: "Click anywhere on the ground, and an agent comes out to build something there.", tap: "Tap anywhere on the ground, and an agent comes out to build something there." },
@@ -28,6 +28,6 @@ export const TIPS: readonly Tip[] = [
   { text: "You can pull the sun around its dial and make it night.", tap: "You can pull the sun around its dial and make it night.", show: { what: "time", label: "Open the dial" } },
   { text: "You can make it rain, or let it snow.", tap: "You can make it rain, or let it snow.", show: { what: "weather", label: "Change the weather" } },
   { text: "You can turn the music down and leave only the wind and the birds.", tap: "You can turn the music down and leave only the wind and the birds.", show: { what: "sound", label: "Open the radio" } },
-  { text: "Click on a stop far ahead in the bar with the little map, and my machine jumps to get there.", show: { what: "jump", label: "Make it jump" } },
+  { text: "Click on a stop far ahead in the bar with the little map, and my machine jumps to get there." },
   { text: "Press T for the time of day, W for the weather, and M to make it quiet." },
 ];

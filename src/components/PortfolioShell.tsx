@@ -107,7 +107,7 @@ const ACTS: Act[] = [
     line: "specc",
     play: "start the pump",
     next: "Next: Dr.Dropin, 2021",
-    more: { opens: "specc", label: "Read about Specc" },
+    more: { opens: "specc", label: "About Specc" },
   },
   {
     id: "clinic",
@@ -118,7 +118,7 @@ const ACTS: Act[] = [
     line: "clinic",
     play: "book a slot",
     next: "Next: where I started, 2019",
-    more: { opens: "dr-dropin", label: "Read about Dr.Dropin" },
+    more: { opens: "dr-dropin", label: "About Dr.Dropin" },
   },
   {
     id: "map",
@@ -129,7 +129,7 @@ const ACTS: Act[] = [
     line: "map",
     play: "add a stop",
     next: "Last stop: this site",
-    more: { opens: "ati-motors", label: "Read about ATI Motors" },
+    more: { opens: "ati-motors", label: "About ATI Motors" },
   },
   {
     id: "mcp",
@@ -667,8 +667,8 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   const tipping = live && arrived && landed && !inFooter && !meeting && !looking && !panelOpen && !dial && !mobileMenuOpen && !askOpen && !telling && !(sound.waiting && soundOn);
   /** How often something in the scenes has been set off. */
   const [done, setDone] = useState(0);
-  const onTried = useCallback((stop: number) => {
-    foundOut(stop);
+  const onTried = useCallback(() => {
+    foundOut();
     setDone((n) => n + 1);
   }, []);
   const [heading, setHeading] = useState(false);
@@ -679,16 +679,12 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     return () => window.clearTimeout(id);
   }, [standing, activeAct]);
 
-  /** For "Did you know?": does it, or goes where it can be done. */
+  /** For "Did you know?". */
   const showMe = (what: Show) => {
     setDial(null);
     if (what === "about") return openAbout();
-    if (what === "jump") return jumpToAct(activeAct < 3 ? LAST : 0);
-    if (typeof what === "object") return jumpToAct(what.stop);
     if (what === "play") return void playRef.current?.();
-    // From the foot of the page back to where there is something to see
-    if (inFooter) jumpToAct(LAST);
-    window.setTimeout(() => setDial(what), inFooter ? 1600 : 0);
+    setDial(what);
   };
 
   if (viewMode === "agent") {
@@ -711,7 +707,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         data-says="Change the time of day"
         aria-label={`Change the time of day, now ${clock}`}
         aria-expanded={dial === "time"}
-        className={`group flex h-full items-center gap-2 px-2.5 text-[15px] font-medium leading-none tabular-nums hover:text-gold sm:pl-3.5 ${
+        className={`group flex h-full items-center gap-2 px-2.5 text-base font-medium leading-none tabular-nums hover:text-gold sm:pl-3.5 ${
           dial === "time" ? "text-gold" : ""
         }`}
       >
@@ -726,7 +722,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         data-says="Change the weather"
         aria-label={`Change the weather, now ${weatherName}`}
         aria-expanded={dial === "weather"}
-        className={`group flex h-full items-center gap-2 border-l border-[#4a3628] pl-2.5 pr-3 text-[15px] sm:pr-4 font-medium leading-none tabular-nums hover:text-gold ${
+        className={`group flex h-full items-center gap-2 border-l border-[#4a3628] pl-2.5 pr-3 text-base sm:pr-4 font-medium leading-none tabular-nums hover:text-gold ${
           dial === "weather" ? "text-gold" : ""
         }`}
       >
@@ -736,7 +732,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     </>
   );
   const captionButton = "plate pointer-events-auto px-5 py-3.5 text-base font-semibold leading-none";
-  const navItem = "whitespace-nowrap px-2.5 py-2 text-[15px] font-medium leading-none hover:text-gold min-[720px]:px-3.5";
+  const navItem = "whitespace-nowrap px-2.5 py-2 text-base font-medium leading-none hover:text-gold min-[720px]:px-3.5";
 
   return (
     <div className="relative">
@@ -918,7 +914,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
           {ACTS[activeAct].next}
         </button>
       )}
-      <TipNote stop={activeAct} standing={tipping} done={done} />
+      <TipNote standing={tipping && activeAct === 0} done={done} />
       <TipPanel open={dial === "tips" && !inFooter && !panelOpen} stop={activeAct} onClose={closeDial} onShow={showMe} />
       <TimeDial open={dial === "time" && !inFooter && !panelOpen} onClose={closeDial} />
       <WeatherWindow open={dial === "weather" && !inFooter && !panelOpen} onClose={closeDial} />
@@ -942,7 +938,6 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         onOpenAgents={() => setAgentsOpen(true)}
         onOpenMcp={() => setMcpOpen(true)}
         onOpenAgentView={() => setViewMode("agent")}
-        onShow={showMe}
       />
 
       <PaperCaseStudyDrawer study={activeStudy} onClose={() => setActiveStudy(null)} />

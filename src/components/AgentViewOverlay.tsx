@@ -23,7 +23,7 @@ export function AgentViewOverlay({ llmsTxt, onExitAgentMode }: AgentViewOverlayP
   }
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+    <main className="reads mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="border-4 border-verdigris-deep bg-[#1d130d]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-verdigris-deep bg-[#33221a] px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">

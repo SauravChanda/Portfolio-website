@@ -25,8 +25,8 @@ interface MechScrollSceneProps {
   scrollProgressRef: React.MutableRefObject<number>;
   /** `live` is false when there is no 3D. */
   onReady: (live: boolean) => void;
-  /** Something in the scene at this stop has been set off or picked up. */
-  onTried: (stop: number) => void;
+  /** Something in the scenes has been set off or picked up. */
+  onTried: () => void;
   /** The stop where the spider has come to stand, or -1 once it sets off. */
   onStand: (stop: number) => void;
   /** Filled in with what sets the current scene off, for a button outside of it. */
@@ -146,7 +146,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
     const start = async () => {
       // Signs and screens are drawn onto textures, so their fonts have to be there first.
       await Promise.race([
-        Promise.all([document.fonts.load("700 16px 'Anek Latin'"), document.fonts.load("500 16px 'JetBrains Mono'")]),
+        Promise.all([document.fonts.load("700 16px 'Jersey 25'"), document.fonts.load("500 16px 'JetBrains Mono'")]),
         new Promise((r) => setTimeout(r, 2500)),
       ]).catch(() => undefined);
       if (cancelled) return;
@@ -291,7 +291,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
       };
       let stood = -1;
       const onPlayed = () => {
-        onTriedRef.current(Math.round(scrollProgressRef.current * (STOPS.length - 1)));
+        onTriedRef.current();
         // Somebody who has found out with a mouse that scenes can be clicked needs no hand to show it any more
         if (!finger) w.touch(false);
       };

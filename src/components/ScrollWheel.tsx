@@ -51,7 +51,7 @@ export interface ScrollWheelHandle {
 
 /**
  * What moves him along: a wheel beside the route that turns as the page is scrolled, whichever way that is done. It can be
- * taken hold of as well. `onDrag` gets px of page to go by, and with a `fling` some more to run out over.
+ * taken hold of as well. `onDrag` gets 0 when it is, then px of page to go by, and with a `fling` some more to run out over.
  */
 export function ScrollWheel({ ref, hidden, idle, onDrag }: { ref: Ref<ScrollWheelHandle>; hidden: boolean; idle: boolean; onDrag: (by: number, fling?: boolean) => void }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -139,6 +139,7 @@ export function ScrollWheel({ ref, hidden, idle, onDrag }: { ref: Ref<ScrollWhee
         if (e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         hold.current = { y: e.clientY, time: performance.now(), speed: 0, gone: 0 };
+        onDrag(0);
       }}
       onPointerMove={(e) => {
         const h = hold.current;

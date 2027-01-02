@@ -259,6 +259,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
           else {
             const dx = e.clientX - press.x;
             const dy = e.clientY - press.y;
+            if (!press.far && e.pointerType !== "mouse" && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > DRAG.from) return letGo();
             if (!press.far && Math.hypot(dx, dy) > DRAG.from) {
               press.far = dragged = tried = true;
               root.classList.add("looking");

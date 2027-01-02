@@ -38,6 +38,7 @@ import { createScrollSettle, SOLID } from "@/lib/scroll-settle";
 import { typingIn, watchKeyboard } from "@/lib/keyboard";
 import { phoneLayout } from "@/lib/phone";
 import { createPhoneWalk, pageTop, type PhoneWalk } from "@/lib/phone-walk";
+import { createSteps, onward, walkTime } from "@/lib/steps";
 import { keepWeatherFresh, startWeather, useWeather, weatherKind } from "@/lib/weather";
 import { clockText, dayNow, HOUR_PICKED, hourNow, showTime } from "@/lib/world/clock";
 
@@ -252,15 +253,45 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
           last: LAST,
           calm: reduced,
           along: () => alongRef.current?.() ?? atRef.current,
-          onGo: (i) => (i > LAST ? goToEnd() : jumpToActRef.current(i)),
+          onGo: (i, flick) => jumpToActRef.current(i, flick),
           onHold: () => (jumpRef.current = -1),
         })
       : null;
     phoneWalkRef.current = phoneWalk;
 
+    /** Past the walk, how far it is to the foot of the page: from 0 to 1. */
+    const sunk = () => {
+      const room = walkRoom();
+      return Math.max(0, (window.scrollY - room) / Math.max(1, footTop() - room));
+    };
+    const footTop = () => Math.min(window.scrollY + (document.querySelector("footer")?.getBoundingClientRect().top ?? 0), document.documentElement.scrollHeight - window.innerHeight);
+    // However hard somebody scrolls, it is one stop at a time
+    const steps = phoneWalk
+      ? null
+      : createSteps({
+          last: LAST,
+          where: () => {
+            if (document.body.style.overflow === "hidden") return null;
+            const jump = jumpRef.current;
+            const below = sunk();
+            // He may still be on his way when the page is there already
+            const there = jump >= 0 && jump <= LAST ? (alongRef.current?.() ?? at) : at;
+            return { at: below > 0.002 ? LAST + below : there, goal: jump >= 0 ? jump : null };
+          },
+          go: (i) => jumpToActRef.current(i),
+          rise: (by) => {
+            const lenis = lenisRef.current;
+            const y = Math.max(footTop(), (lenis?.targetScroll ?? window.scrollY) + by);
+            // Like its own wheel, so that one push adds to the next
+            if (lenis) lenis.scrollTo(y, { programmatic: false, duration: lenis.options.duration, easing: lenis.options.easing });
+            else window.scrollTo({ top: y });
+          },
+        });
+
     /** How far the page has been scrolled, in stops, and whether it is down at the footer. */
     let at = 0;
     let down = false;
+    let foot = false;
     let wide = window.innerWidth;
     const update = () => {
       // The page has been turned, and will be put back in place first
@@ -281,6 +312,10 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       routeRef.current?.setProgress(p);
       wheelRef.current?.turn(y);
       if (f > 0.3) setWalked(true);
+      // Flung up out of the foot of the page, it stops at the last scene too
+      const below = phoneWalk ? 0 : sunk();
+      if (foot && below < 0.95 && jumpRef.current < 0) jumpToActRef.current(LAST);
+      foot = below > (foot ? 0.95 : 0.99);
     };
     if (!phoneWalk && atRef.current === 0) update();
 
@@ -294,7 +329,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
       const dt = Math.min(0.05, Math.max(0, (now - then) / 1000));
       then = now;
       const there = alongRef.current?.() ?? at;
-      if (jumpRef.current >= 0 && Math.abs(at - jumpRef.current) < 0.02 && Math.abs(there - jumpRef.current) < 0.1) jumpRef.current = -1;
+      if (jumpRef.current > LAST ? phoneWalk || sunk() > 0.98 : jumpRef.current >= 0 && Math.abs(at - jumpRef.current) < 0.02 && Math.abs(there - jumpRef.current) < 0.1 && (phoneWalk || sunk() < 0.002)) jumpRef.current = -1;
       const jump = jumpRef.current;
       captionRefs.current.forEach((el, i) => {
         if (!el) return;
@@ -371,6 +406,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     window.addEventListener("scroll", update, { passive: true });
     window.addEventListener("resize", onResize);
     return () => {
+      steps?.destroy();
       phoneWalk?.destroy();
       phoneWalkRef.current = null;
       window.clearTimeout(resting);
@@ -552,13 +588,16 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   /** How far the walk had got, in stops, when the layout changed or the page was left. */
   const atRef = useRef(leftAt);
 
-  const jumpToActRef = useRef<(i: number) => void>(() => undefined);
-  const jumpToAct = useCallback((i: number) => {
+  const goToEndRef = useRef<() => void>(() => undefined);
+  const jumpToActRef = useRef<(i: number, flick?: number) => void>(() => undefined);
+  /** To a stop, or with one past the last to the foot of the page. */
+  const jumpToAct = useCallback((i: number, flick = 0) => {
+    if (i > LAST) return goToEndRef.current();
     setMobileMenuOpen(false);
     const phoneWalk = phoneWalkRef.current;
     if (phoneWalk) {
       jumpRef.current = i;
-      phoneWalk.go(i);
+      phoneWalk.go(i, flick);
       // Up from the foot of the page
       if (window.scrollY > pageTop() + 1) window.scrollTo({ top: pageTop(), behavior: "smooth" });
       return;
@@ -573,14 +612,14 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
     const far = Math.abs(i - (alongRef.current?.() ?? i));
     if (far < 0.05 && Math.abs(lenis.scroll - y) < 2) return;
     jumpRef.current = i;
-    lenis.scrollTo(y, { duration: 1.5 + 0.95 * Math.max(0.2, far), easing: (t) => 0.3 * t + 0.7 * t * t * (3 - 2 * t) });
+    lenis.scrollTo(y, { duration: walkTime(far) / 1000, easing: (t) => 0.3 * t + 0.7 * t * t * (3 - 2 * t) });
   }, []);
 
   /** Down to the foot of the page, with the ways to reach him. */
   const goToEnd = useCallback(() => {
     setMobileMenuOpen(false);
     settleRef.current?.skip();
-    jumpRef.current = -1;
+    jumpRef.current = phoneWalkRef.current ? -1 : LAST + 1;
     const y = window.scrollY + (document.querySelector("footer")?.getBoundingClientRect().top ?? 0);
     if (lenisRef.current) lenisRef.current.scrollTo(y, { duration: 1.6 });
     else window.scrollTo({ top: y, behavior: "smooth" });
@@ -628,14 +667,22 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
   }, [landed, walked]);
 
   jumpToActRef.current = jumpToAct;
+  goToEndRef.current = goToEnd;
 
   /** Turning the wheel by hand scrolls the page. */
+  const dragFrom = useRef(0);
   const onWheelDrag = useCallback((by: number, fling = false) => {
     const lenis = lenisRef.current;
     jumpRef.current = -1;
-    if (!lenis) window.scrollBy(0, by);
-    else if (fling) lenis.scrollTo(lenis.scroll + by, { duration: 1 });
-    else lenis.scrollTo(lenis.scroll + by, { immediate: true });
+    // Taken hold of. It turns to the next stop either way, and no further
+    if (by === 0) return void (dragFrom.current = atRef.current);
+    const room = Math.max(1, (trackRef.current?.offsetHeight ?? 0) - window.innerHeight);
+    const y = (lenis?.scroll ?? window.scrollY) + by;
+    const [low, high] = [-1, 1].map((way) => (onward(dragFrom.current, null, way) / LAST) * room);
+    // From the last stop on it is free to run down to the foot of the page
+    const to = Math.max(low, high > room ? y : Math.min(high, y));
+    if (!lenis) window.scrollTo({ top: to });
+    else lenis.scrollTo(to, fling ? { duration: 1 } : { immediate: true });
   }, []);
 
   const openStudy = useCallback((slug: CaseStudy["slug"]) => {
@@ -886,12 +933,7 @@ export function PortfolioShell({ llmsTxt }: PortfolioShellProps) {
         <PhoneDock
           stops={ACTS}
           active={activeAct}
-          onGo={(by) => {
-            // Pressed again on the way, it counts from where it is going
-            const next = (phoneWalkRef.current?.goal ?? activeAct) + by;
-            if (next > LAST) goToEnd();
-            else jumpToAct(Math.max(0, next));
-          }}
+          onGo={(by) => jumpToAct(phoneWalkRef.current?.next(by) ?? Math.max(0, activeAct + by))}
           onWeather={offering ? () => setAskTapped(true) : null}
           onMore={() => ACTS[activeAct].more && openMore(ACTS[activeAct].more.opens)}
         />

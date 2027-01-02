@@ -75,11 +75,11 @@ const LEG_REACH = (FEMUR_LEN + TIBIA_LEN) * 0.97;
  */
 const RUN_FROM = 2.4;
 /** Fastest the legs can honestly carry it: beyond this the feet would have to slide. */
-const RUN_MAX = 10.5;
+const RUN_MAX = 13.5;
 /** How far a planted foot may travel under the body before it has to lift. */
 const STROKE = 1.35;
 const BRAKE = 20;
-const LEAP_FROM = 8.5;
+const LEAP_FROM = 11;
 const LEAP_MAX = 24;
 const CROUCH = 0.14;
 const GRAVITY = 25;

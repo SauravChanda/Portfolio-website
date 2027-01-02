@@ -114,7 +114,7 @@ export function WeatherAsk({ open, onClose }: { open: boolean; onClose: () => vo
               )}
             </div>
             <p className="mt-3 text-sm leading-snug text-stencil-dim">
-              Only your rough area goes to Open-Meteo, to look up the weather. This site doesn&apos;t keep it.
+              Only your rough area goes to Open-Meteo, to look up the weather. It&apos;s remembered in your own browser and nowhere else.
             </p>
           </>
         )}

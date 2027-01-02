@@ -67,6 +67,8 @@ const swaps: Swap[] = [
     /getShadow\( directionalShadowMap\[ i \]([^;]*?)directionalLightShadow\.shadowIntensity([^;]*?)\) : 1\.0;/,
     `mix( 1.0, ( celHard = directionalLightShadow.shadowIntensity, celSun = min( celShadow( getShadow( directionalShadowMap[ i ]$1 1.0$2) ), celFar( vDirectionalShadowCoord[ i ], geometryPosition, directLight.direction ) ) ), mix( ${DIRECT_DULL.toFixed(2)}, 1.0, celHard ) ) : 1.0;`,
   ],
+  // The lamps are always there, or every material would have to be made again when they come on. Dark ones cost next to nothing
+  ["lights_fragment_begin", /(getPointLightInfo\([\s\S]*?)RE_Direct\(/, "$1if ( directLight.visible ) RE_Direct("],
   // Shadows are a tone of their own, instead of only the absence of sun
   [
     "lights_fragment_end",

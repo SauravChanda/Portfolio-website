@@ -64,48 +64,22 @@
   --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Moved with transform only, so it keeps going while the page is busy building the 3D world */
-/* The two halves of the progress bar, in whole squares, slower towards the end. See WorkbenchPreloader */
+/* The two halves of the progress bar, until the page runs and WorkbenchPreloader takes over from wherever they are. Moved with
+   transform only, and steadily: that is what browsers can go on doing while the page is busy building the 3D world */
 @keyframes loader-filled {
-  0% {
-    transform: translateX(calc(var(--px) * -210));
-    animation-timing-function: steps(80);
+  from {
+    transform: translateX(-100%);
   }
-  14% {
-    transform: translateX(calc(var(--px) * -130));
-    animation-timing-function: steps(62);
-  }
-  38% {
-    transform: translateX(calc(var(--px) * -68));
-    animation-timing-function: steps(34);
-  }
-  68% {
-    transform: translateX(calc(var(--px) * -34));
-    animation-timing-function: steps(20);
-  }
-  100% {
-    transform: translateX(calc(var(--px) * -14));
+  to {
+    transform: translateX(-60%);
   }
 }
 @keyframes loader-picture {
-  0% {
-    transform: translateX(calc(var(--px) * 210));
-    animation-timing-function: steps(80);
+  from {
+    transform: translateX(100%);
   }
-  14% {
-    transform: translateX(calc(var(--px) * 130));
-    animation-timing-function: steps(62);
-  }
-  38% {
-    transform: translateX(calc(var(--px) * 68));
-    animation-timing-function: steps(34);
-  }
-  68% {
-    transform: translateX(calc(var(--px) * 34));
-    animation-timing-function: steps(20);
-  }
-  100% {
-    transform: translateX(calc(var(--px) * 14));
+  to {
+    transform: translateX(60%);
   }
 }
 
@@ -981,7 +955,7 @@
   }
   .loader-filled,
   .loader-picture {
-    animation: loader-filled 9s both;
+    animation: loader-filled 5s linear both;
     will-change: transform;
   }
   .loader-picture {

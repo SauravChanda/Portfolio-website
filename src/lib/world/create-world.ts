@@ -39,11 +39,9 @@ export interface World {
   look: (by: { side: number; up: number } | null) => void;
   /**
    * Draws everything there is once, out of sight, so that nothing has to be built or loaded in the middle of a
-   * scroll. To be awaited before the first frame, behind the loading screen.
+   * scroll. To be awaited before the first frame, behind the loading screen. `along` hears what share is done.
    */
-  prepare: () => Promise<void>;
-  /** The same for the lamps at the last stop, once the first pictures are there. */
-  prepareLamps: () => void;
+  prepare: (along?: (share: number) => void) => Promise<void>;
   /** Sets off what the scene is about, at the place that was clicked. */
   /** `byTap`: nothing can be carried here, so a tap does that as well. */
   click: (nx: number, ny: number, byTap?: boolean) => boolean;
@@ -300,38 +298,22 @@ export function createWorld(view: View, reducedMotion: boolean): World {
   };
   const seat = new THREE.Vector3();
 
-  const prepare = async () => {
+  const prepare = async (along?: (share: number) => void) => {
     const hits = new Set(stations.plays.flatMap((p) => p.hits));
     const before: { o: THREE.Object3D; visible: boolean; culled: boolean }[] = [];
     scene.traverse((o) => before.push({ o, visible: o.visible, culled: o.frustumCulled }));
     camera.position.set(0, 3, 9);
     camera.lookAt(0, 1, 0);
     before.forEach(({ o }) => {
-      o.visible = !hits.has(o as THREE.Mesh) && !(o instanceof THREE.PointLight);
+      o.visible = !hits.has(o as THREE.Mesh);
       o.frustumCulled = false;
     });
-    await output.warm();
+    await output.warm(along);
     if (gone) return;
     before.forEach(({ o, visible, culled }) => {
       o.visible = visible;
       o.frustumCulled = culled;
     });
-  };
-  /**
-   * The lamps at the cabin are only there when it is, and every material has a version for each number of lights. That is
-   * as much work again as everything else together, so it is left for when the walk has begun.
-   */
-  const prepareLamps = () => {
-    const lamps: { o: THREE.Object3D; visible: boolean }[] = [];
-    scene.traverse((o) => {
-      if (!(o instanceof THREE.PointLight)) return;
-      for (let up: THREE.Object3D | null = o; up; up = up.parent) {
-        lamps.push({ o: up, visible: up.visible });
-        up.visible = true;
-      }
-    });
-    output.compile();
-    lamps.reverse().forEach(({ o, visible }) => (o.visible = visible));
   };
   let gone = false;
   /** Which stops the visitor has tried. */
@@ -510,7 +492,6 @@ export function createWorld(view: View, reducedMotion: boolean): World {
   return {
     canvas: renderer.domElement,
     prepare,
-    prepareLamps,
     frame(dt, progress, clock, weather, draw = true) {
       elapsed += dt;
       const p = Math.max(0, Math.min(1, progress));

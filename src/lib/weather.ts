@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from "react";
-import { setPlace, wintry } from "@/lib/world/clock";
+import { KEPT_PLACE, setPlace, wintry } from "@/lib/world/clock";
 import { CLEAR, lookAt, USUAL, WEATHERS, type Skies, type Weather } from "@/lib/world/weather";
 
 /**
  * The visitor's own weather, from Open-Meteo (free for non-commercial sites, no key, credit required).
  * The browser gives a position only after the visitor agrees. It is rounded to about ten kilometres before
- * it leaves the page, kept in memory only, and forgotten when the page closes.
+ * it leaves the page. So that nobody has to choose again at every visit, the last place is kept, just as rough, in the
+ * visitor's own browser and nowhere else.
  */
 export interface Report {
   kind: Weather;
@@ -37,7 +38,13 @@ const ANSWER = "weather-answer";
 let state: State = { status: "unasked", where: null, report: null, picked: null };
 const none = state;
 const listeners = new Set<() => void>();
-let place: { latitude: string; longitude: string; mine: boolean } | null = null;
+/** Rounded to a tenth of a degree. `mine` is where the visitor is, and not a place that was looked up. */
+interface Spot {
+  latitude: string;
+  longitude: string;
+  mine: boolean;
+}
+let place: Spot | null = null;
 let fetchedAt = 0;
 
 function set(next: Partial<State>) {
@@ -104,6 +111,27 @@ function remembered() {
   }
 }
 
+/** The last place, with its name and how many minutes its clocks are ahead of UTC, or null where the visitor's own do. */
+interface Kept extends Spot {
+  name: string;
+  ahead: number | null;
+}
+function keep(spot: Kept | null) {
+  try {
+    if (spot) localStorage.setItem(KEPT_PLACE, JSON.stringify(spot));
+    else localStorage.removeItem(KEPT_PLACE);
+  } catch {}
+}
+function kept(): Kept | null {
+  try {
+    const k = JSON.parse(localStorage.getItem(KEPT_PLACE) ?? "null");
+    const fine = k && typeof k.name === "string" && k.latitude && k.longitude && Number.isFinite(Number(k.latitude)) && Number.isFinite(Number(k.longitude));
+    return fine ? { latitude: String(k.latitude), longitude: String(k.longitude), mine: k.mine === true, name: k.name, ahead: typeof k.ahead === "number" ? k.ahead : null } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** WMO weather codes: what we call it, which look it has, and how strong it is. */
 const CODES: Record<number, [string, Weather, number]> = {
   45: ["Fog", "fog", 1], 48: ["Freezing fog", "fog", 1],
@@ -149,7 +177,10 @@ async function fetchWeather(at = place, name?: string): Promise<boolean> {
     if (mine !== turn) return false;
     place = at;
     // Elsewhere it has the time of day it is there
-    setPlace(Number(latitude), Number(longitude), at.mine || typeof offset !== "number" ? null : offset / 60);
+    const ahead = at.mine || typeof offset !== "number" ? null : offset / 60;
+    setPlace(Number(latitude), Number(longitude), ahead);
+    const called = name ?? state.where?.name;
+    if (called) keep({ latitude, longitude, mine: at.mine, name: called, ahead });
     const fahrenheit = /-(US|LR|BS|BZ|KY|PW)$/i.test(navigator.language);
     const t = Math.round(fahrenheit ? current.temperature_2m * 1.8 + 32 : current.temperature_2m);
     fetchedAt = Date.now();
@@ -239,16 +270,37 @@ async function permission(): Promise<PermissionState> {
   }
 }
 
+/** Somebody who is at home in the world already may have travelled since. This looks without showing anything. */
+function follow(from: Spot) {
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => {
+      const here = { latitude: coords.latitude.toFixed(1), longitude: coords.longitude.toFixed(1), mine: true };
+      // Unless they have gone somewhere else in the meantime
+      if (state.where?.mine && (here.latitude !== from.latitude || here.longitude !== from.longitude)) void fetchWeather(here);
+    },
+    () => undefined,
+    { enableHighAccuracy: false, timeout: 15_000, maximumAge: 30 * 60_000 }
+  );
+}
+
 /**
- * Called once when the page starts. Somebody who shared their location before gets their weather straight
- * away. Resolves to whether it makes sense to ask.
+ * Called once when the page starts. Somebody who chose a place before, or shared their location, gets the weather there
+ * straight away. Resolves to whether it makes sense to ask.
  */
 export async function startWeather(): Promise<boolean> {
   // Adding ?weather=storm to the address shows that weather, to try things out
   const asked = new URLSearchParams(window.location.search).get("weather") as Weather;
+  const before = kept();
+  // The daylight there can be right from the first picture on, and the weather follows
+  if (before) setPlace(Number(before.latitude), Number(before.longitude), before.ahead);
+  set(before ? { where: { name: before.name, mine: before.mine } } : {});
   if (WEATHERS.includes(asked)) pickWeather(asked);
-  else set({});
+  if (before) void fetchWeather(before);
   const allowed = await permission();
+  if (before) {
+    if (before.mine && allowed === "granted") follow(before);
+    return false;
+  }
   if (allowed === "denied") {
     if (!state.report) set({ status: "blocked" });
     return false;

@@ -9,6 +9,9 @@ import { ZONES } from "@/lib/world/zones";
 export const TIMES = ["dawn", "midday", "afternoon", "dusk", "night"] as const;
 export type TimeOfDay = (typeof TIMES)[number];
 
+/** Under this the visitor's browser keeps the last place they chose. See weather.ts. */
+export const KEPT_PLACE = "weather-place";
+
 /** Where the visitor is, once they have shared it for the weather. Until then their time zone gives an idea. */
 let place: [number, number] | null = null;
 /** Minutes its clocks are ahead of UTC, when it is not where the visitor is. */
@@ -49,7 +52,7 @@ export function wintry(): boolean {
   return snowyThere(north, east, now.getMonth());
 }
 
-/** Called with the location that was shared for the weather, or with another place and how far its clocks are ahead. It is not kept anywhere else. */
+/** Called with the location that was shared for the weather, or with another place and how far its clocks are ahead. */
 export function setPlace(north: number, east: number, ahead: number | null = null) {
   place = [north, east];
   elsewhere = ahead;
@@ -115,7 +118,7 @@ export const timeOfDay = (day: number): TimeOfDay => TIMES[(Math.round(day - 0.1
  * day, and with snow on the ground if there is any. It does the same as `showTime(dayNow())` and weather.ts, which take over
  * once the page is running.
  */
-export const TIME_SCRIPT = `(function(){try{var n=${JSON.stringify(TIMES)},d=new Date(),a=-d.getTimezoneOffset(),h=d.getHours()+d.getMinutes()/60,s=new URLSearchParams(location.search),q=s.get("time"),g=s.get("ground"),t=n.indexOf(q)>=0?q:"";if(q&&!t){var p=q.split(":").map(Number);if(p[0]>=0&&p[0]<24)h=p[0]+(p[1]>0&&p[1]<60?p[1]/60:0)}var w=(${placeOfZone.toString()})(${JSON.stringify(ZONES)},Intl.DateTimeFormat().resolvedOptions().timeZone||"",a);document.documentElement.dataset.ground=g=="snow"||s.get("weather")=="snow"||(g!="bare"&&(${snowyThere.toString()})(w[0],w[1],d.getMonth()))?"snow":"bare";if(!t){var l=(${daylight.toString()})(w[0],w[1],+d,a);t=n[(Math.round((${stepAt.toString()})(l,h)-0.12)+5)%5]}document.documentElement.dataset.time=t}catch(e){}})()`;
+export const TIME_SCRIPT = `(function(){try{var n=${JSON.stringify(TIMES)},d=new Date(),a=-d.getTimezoneOffset(),h=d.getHours()+d.getMinutes()/60,s=new URLSearchParams(location.search),q=s.get("time"),g=s.get("ground"),t=n.indexOf(q)>=0?q:"";if(q&&!t){var p=q.split(":").map(Number);if(p[0]>=0&&p[0]<24)h=p[0]+(p[1]>0&&p[1]<60?p[1]/60:0)}var w=(${placeOfZone.toString()})(${JSON.stringify(ZONES)},Intl.DateTimeFormat().resolvedOptions().timeZone||"",a);try{var k=JSON.parse(localStorage.getItem("${KEPT_PLACE}"));if(k&&+k.latitude&&+k.longitude){w=[+k.latitude,+k.longitude];if(typeof k.ahead=="number"){a=k.ahead;if(!q){var c=new Date(+d+a*6e4);h=c.getUTCHours()+c.getUTCMinutes()/60}}}}catch(x){}document.documentElement.dataset.ground=g=="snow"||s.get("weather")=="snow"||(g!="bare"&&(${snowyThere.toString()})(w[0],w[1],d.getMonth()))?"snow":"bare";if(!t){var l=(${daylight.toString()})(w[0],w[1],+d,a);t=n[(Math.round((${stepAt.toString()})(l,h)-0.12)+5)%5]}document.documentElement.dataset.time=t}catch(e){}})()`;
 
 /** Sets the time for everything outside the 3D world: text colour, route bar, loading screen, footer. */
 export function showTime(day: number) {

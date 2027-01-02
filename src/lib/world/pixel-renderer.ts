@@ -739,12 +739,10 @@ export interface Air {
 export interface PixelRenderer {
   /** The size of the picture, and the part of it that is in the window. Nothing else is drawn. */
   setSize: (w: number, h: number, seen: Rect) => void;
-  /** Builds and loads all that is visible in the scene now, without showing it. */
-  warm: () => Promise<void>;
+  /** Builds and loads all that is visible in the scene now, without showing it. `along` hears at each fifth how far it is. */
+  warm: (along?: (share: number) => void) => Promise<void>;
   /** The colour along the top of what is in the window. Only right after a picture was drawn. */
   topColour: () => string;
-  /** Has the shaders made for the lights that are visible now, and does not wait for them. */
-  compile: () => void;
   render: (air: Air) => void;
   dispose: () => void;
 }
@@ -963,12 +961,7 @@ export function createPixelRenderer(
       });
       return `rgb(${r}, ${g}, ${b})`;
     },
-    compile() {
-      renderer.setRenderTarget(color);
-      renderer.compile(scene, camera);
-      renderer.setRenderTarget(null);
-    },
-    async warm() {
+    async warm(along) {
       // Browsers that can will do the slow part, the shaders, side by side and without holding up the page. The passes
       // over the whole picture are the longest of them, so they start along with the rest
       renderer.setRenderTarget(color);
@@ -981,8 +974,14 @@ export function createPixelRenderer(
       renderer.setRenderTarget(null);
       // Some phones never say that they are done, so this does not wait for ever
       const until = performance.now() + PATIENCE;
-      const made = () => (renderer.info.programs ?? []).every((p) => (p as unknown as { isReady: () => boolean }).isReady());
-      while (!made() && performance.now() < until) await new Promise((r) => setTimeout(r, 25));
+      const programs = (renderer.info.programs ?? []) as unknown as { isReady: () => boolean }[];
+      let told = 0;
+      while (performance.now() < until) {
+        const share = programs.filter((p) => p.isReady()).length / Math.max(1, programs.length);
+        if (share === 1) break;
+        if (share >= told + 0.2) along?.((told = share));
+        await new Promise((r) => setTimeout(r, 25));
+      }
       // Shadows are drawn with a version for whatever was drawn last, so both orders have to come by
       surfaces();
       surfaces();

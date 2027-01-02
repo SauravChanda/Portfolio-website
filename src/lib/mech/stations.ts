@@ -1465,8 +1465,8 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
   glow.position.set(-0.35, 1.3, 1.4);
   const porch = new THREE.PointLight(0xffa64a, 0, 9, 1.6);
   porch.position.set(2.2, 1.5, -2.6);
-  const lamps = [lantern, glow, porch];
-  root.add(...lamps);
+  // Turned off when nobody is near, but never taken away: a material goes by the number of lights, and would be made anew
+  root.add(lantern, glow, porch);
 
   // Short and large: the full command is behind the button beside the headline
   const lines = ["claude mcp", "add saurav"];
@@ -1590,12 +1590,11 @@ function buildTerminal(scene: THREE.Scene, set: BlockSet, calm: boolean): Statio
     play,
     update(elapsed, f, light, dt) {
       const close = f > 2.7;
-      lamps.forEach((l) => (l.visible = close));
       const was = play.since;
       play.since += dt;
       if (was < 0.14 && play.since >= 0.14) cue("unplug", { stop: STOP.mcp });
       if (was < 0.74 && play.since >= 0.74) cue("plug", { stop: STOP.mcp });
-      const night = light.aurora;
+      const night = close ? light.aurora : 0;
       lantern.intensity = night * (5 + Math.sin(elapsed * 9) * 0.25 + Math.sin(elapsed * 23) * 0.15);
       glow.intensity = night * 2.2;
       porch.intensity = night * 14;

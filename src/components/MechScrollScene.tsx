@@ -10,6 +10,7 @@ import { FlatScene } from "@/components/WorkbenchPreloader";
 import { typingIn } from "@/lib/keyboard";
 import { framing, isUpright, phoneLayout } from "@/lib/phone";
 import { pageTop } from "@/lib/phone-walk";
+import { keepTook, painted, takes, tookBefore } from "@/lib/loading";
 import { createWorld, type View, type Room, type World } from "@/lib/world/create-world";
 
 /** What the cursor says where there is nothing to click, until the visitor has tried it or has had this long to read it, in seconds. */
@@ -135,7 +136,6 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
     let world: World | null = null;
     let raf = 0;
     let retry = 0;
-    let lamps = 0;
     let cancelled = false;
     const cleanups: (() => void)[] = [];
 
@@ -144,6 +144,9 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
       onReadyRef.current(false);
     };
     const start = async () => {
+      // A first guess for a device we know nothing about. What building takes says more about the rest
+      const before = tookBefore();
+      takes(before ? before.build + before.shaders : 5000);
       // Signs and screens are drawn onto textures, so their fonts have to be there first.
       await Promise.race([
         Promise.all([document.fonts.load("700 16px 'Jersey 25'"), document.fonts.load("500 16px 'JetBrains Mono'")]),
@@ -166,6 +169,9 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
       const sizes = () => `${container.clientWidth} ${container.clientHeight} ${seenRef.current?.clientHeight} ${words?.clientWidth} ${words?.clientHeight}`;
       let fits = "";
       layout.current = measure;
+      await painted();
+      if (cancelled) return;
+      const began = performance.now();
       try {
         world = createWorld(measure(), window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       } catch {
@@ -321,7 +327,6 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
       const onLost = (e: Event) => {
         e.preventDefault();
         cancelAnimationFrame(raf);
-        window.clearTimeout(lamps);
         shows.current = false;
         setDrawn(false);
         if (attempt < 3) retry = window.setTimeout(() => setAttempt((n) => n + 1), 600);
@@ -347,7 +352,18 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
       );
 
       // Behind the loading screen, so that scrolling never has to wait for it
-      await w.prepare().catch(() => undefined);
+      const built = performance.now();
+      const guess = before?.shaders ?? Math.min(9000, Math.max(1500, (built - began) * 2.5));
+      takes(guess);
+      await painted();
+      if (cancelled) return;
+      await w
+        .prepare((share) => {
+          // Once a good part is done, that says best how long the rest will take
+          const gone = performance.now() - built;
+          takes(Math.max(250, (gone / share) * (1 - share) + guess * 0.15));
+        })
+        .catch(() => undefined);
       if (cancelled) return;
       worldRef.current = w;
 
@@ -463,7 +479,7 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
           ready = shows.current = true;
           setDrawn(true);
           onReadyRef.current(true);
-          lamps = window.setTimeout(() => w.prepareLamps(), 6000);
+          keepTook({ build: built - began, shaders: performance.now() - built });
         }
       };
       raf = requestAnimationFrame(loop);
@@ -473,7 +489,6 @@ export function MechScrollScene({ scrollProgressRef, onReady, onTried, onStand, 
     return () => {
       cancelled = true;
       window.clearTimeout(retry);
-      window.clearTimeout(lamps);
       cancelAnimationFrame(raf);
       cleanups.forEach((f) => f());
       world?.dispose();
